@@ -82,6 +82,21 @@ keeps Gemini cached-audio usage, preserves Azure streamed tool indexes, and corr
 Hugging Face reasoning controls and Together video resolution casing. No live provider
 tests are claimed; the package's tests use mock clients.
 
+The second batch hardens redirects in library-created Anthropic-family SDKs and the Azure
+JS inference pipeline. It refuses cross-origin redirects rather than forwarding credentials
+to a redirect target. Same-origin HTTP redirects remain supported by the Anthropic fetch
+wrapper; explicit manual redirects remain manual. Custom SDK instances and transports must
+honor their own redirect security contract. The Google Gen AI JS transport does not expose
+the Python client's equivalent redirect hook in the installed version, so that item remains
+open, rather than mutating a process-global fetch implementation.
+
+Completion streams on OpenAI-compatible adapters, Azure and Hugging Face now report naturally
+exhausted unfinished choices as provider errors while allowing a caller to cancel. A trailing
+usage event cannot reopen a finished choice. Anthropic-family native streams similarly require
+`message_stop` upon natural exhaustion. Error payloads arriving as OpenAI-compatible stream
+events are mapped to provider errors rather than empty chunks. These checks do not prove a
+live provider's transport behavior.
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

@@ -516,6 +516,68 @@ describe("Anthropic provider", () => {
     });
   });
 
+  it.each(["completion", "messages"] as const)(
+    "rejects natural %s exhaustion without message_stop",
+    async (operation) => {
+      async function* events(): AsyncIterable<JsonObject> {
+        yield {
+          type: "message_start",
+          message: {
+            id: "msg",
+            model: "claude",
+            content: [],
+            role: "assistant",
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        };
+        yield {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        };
+      }
+      const provider = new AnthropicProvider(
+        {},
+        fakeAnthropic({ messages: { create: vi.fn().mockResolvedValue(events()) } }),
+      );
+      const result = await provider[operation]({
+        maxTokens: 10,
+        messages: [{ content: "hi", role: "user" }],
+        model: "claude",
+        stream: true,
+      });
+      if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+      const iterator = result[Symbol.asyncIterator]();
+      expect((await iterator.next()).done).toBe(false);
+      expect((await iterator.next()).done).toBe(false);
+      await expect(iterator.next()).rejects.toThrow(/message_stop/u);
+    },
+  );
+
+  it("cancels a native completion stream before iteration without a false truncation error", async () => {
+    const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+    const raw = {
+      next: vi.fn(async () => ({ done: false as const, value: { type: "message_start" } })),
+      return: close,
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+    };
+    const provider = new AnthropicProvider(
+      {},
+      fakeAnthropic({ messages: { create: vi.fn().mockResolvedValue(raw) } }),
+    );
+    const stream = await provider.completion({
+      messages: [{ role: "user", content: "hi" }],
+      model: "claude",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new Error("Expected stream");
+    await expect(stream[Symbol.asyncIterator]().return?.()).resolves.toMatchObject({ done: true });
+    expect(close).toHaveBeenCalled();
+    expect(raw.next).not.toHaveBeenCalled();
+  });
+
   it("propagates abort, disables SDK retries, and exposes dispatch for responses and streams", async () => {
     const create = vi
       .fn()

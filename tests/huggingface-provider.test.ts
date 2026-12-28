@@ -152,7 +152,7 @@ describe("Hugging Face provider", () => {
         choices: [
           {
             delta: { content: "Hi", role: "assistant" },
-            finish_reason: null,
+            finish_reason: "stop",
             index: 0,
           },
         ],

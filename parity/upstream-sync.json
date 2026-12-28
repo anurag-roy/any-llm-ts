@@ -57,7 +57,7 @@
       "subject": "fix(ollama): detect incomplete chat streams (#1661)",
       "status": "pending",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "OpenAI-compatible TS Ollama now guards unfinished observed choices, but Python native API requires done even on a wholly empty stream; assess explicit terminal marker behavior for Ollama compatibility endpoint."
     },
     {
       "sha": "4a7ac740e1023b679529667ecbc7a7743a719bac",
@@ -83,9 +83,9 @@
     {
       "sha": "a0c24dda8207a7e40508c16d49c4fd70c97138c2",
       "subject": "fix(openai): raise when a chat completion stream ends before finish_reason (#1666)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "OpenAI-compatible streams track observed choice indexes and fail naturally exhausted unfinished choices; finish-only chunks with no delta are retained."
     },
     {
       "sha": "285630138f9af2a80383d771fd408ec0ad9f58fb",
@@ -125,9 +125,9 @@
     {
       "sha": "bfe595c811b1a70a4f1af11dd4e147ae27e6b898",
       "subject": "fix(anthropic): raise ProviderError when a stream ends before message_stop (#1675)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Native Anthropic completion and Messages, including DeepSeek native Messages, require message_stop upon natural exhaustion, preserve received output, and close on cancellation (including before iteration)."
     },
     {
       "sha": "02ba40d675e8ec18c8d6d230347d6964914c9950",
@@ -153,44 +153,44 @@
     {
       "sha": "b07973b8a53197d1add4f8a5754f0b5b79c0b19c",
       "subject": "fix(utils): add hooks that drop key headers on cross-origin redirects",
-      "status": "pending",
+      "status": "ported",
       "priority": "security",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "TS origin-bound Fetch follows same-origin redirects with a bounded hop count, but blocks cross-origin redirects entirely rather than forwarding credential-bearing requests; deliberately conservative transport policy."
     },
     {
       "sha": "385acf8b4866b5580261d0d5001781ae066d0a02",
       "subject": "fix(anthropic): do not send the api key to a redirect target",
-      "status": "pending",
+      "status": "ported",
       "priority": "security",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Wired origin-bound Fetch into library-created Anthropic, Foundry and DeepSeek native Messages SDKs. Custom injected SDK/transport remains caller-controlled. Actual SDK fake fetch verifies initial credential stays on origin."
     },
     {
       "sha": "59c6ac5d808b5be3d986c66460ffcdc2bbbeb65e",
       "subject": "fix(gemini): do not send the api key to a redirect target",
       "status": "pending",
       "priority": "security",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Google Gen AI JS 2.16 public HttpOptions has no fetch/redirect hook for main ApiClient (uses global fetch internally); Python client hook cannot be translated directly. Need a supported SDK transport or safer design; do not globally monkeypatch fetch."
     },
     {
       "sha": "de087b2290b9f0585daf482a24b6bf1a138a9b16",
       "subject": "fix(azure): do not send the api key to a redirect target",
-      "status": "pending",
+      "status": "ported",
       "priority": "security",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Installed Azure SDK already blocks cross-origin redirects by default. Explicitly keep allowCrossOriginRedirects false for library-created pipeline, including caller option override; actual SDK fake HTTP client verifies no second-origin request. Custom pipelines remain caller-controlled."
     },
     {
       "sha": "2a87e9f68f712bda5dfdb7d7e1e9e2c050140379",
       "subject": "test(anthropic): accept both key headers in the redirect test",
-      "status": "pending",
+      "status": "ported",
       "priority": "security",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "SDK redirect test recognizes either x-api-key or api-key, including Foundry."
     },
     {
       "sha": "86b9a1a8f26551277c2b3e6e0377f8742a2e1287",
       "subject": "fix(openai): keep a finished stream choice finished (#1699)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Finished choice stays finished when a trailing usage chunk repeats it without finish_reason."
     },
     {
       "sha": "4010e4a5b14548676a50d05b96c534ac88475977",
@@ -232,7 +232,7 @@
       "subject": "fix: raise when a HuggingFace, Together or watsonx stream ends before finish_reason (#1708)",
       "status": "pending",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Hugging Face and Together now use shared terminal-choice guard; native watsonx stream still needs separate assessment and test."
     },
     {
       "sha": "031412accd16564a8e3f954afae6ce7e8d9dab80",
@@ -302,7 +302,7 @@
       "subject": "fix: raise when an Azure, Bedrock, Liner, otari or Sarvam stream ends before finish_reason (#1712)",
       "status": "pending",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Azure uses shared terminal-choice guard; Bedrock, Liner, Otari and new Sarvam need separate assessment."
     },
     {
       "sha": "3ba48ed92be80fa9a2b64f95c404b94f98a82d14",
@@ -328,9 +328,9 @@
     {
       "sha": "1b00d3997214c1c1c724356072c1d3c62314cba7",
       "subject": "fix(streaming): raise the provider's error when a stream chunk is an error payload (#1741)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "OpenAI-compatible normalizeChunk classifies nested/flat error events via unified exceptions instead of silently producing empty completion chunks."
     },
     {
       "sha": "e06e4009db65d3173f84c6d4ec5d5cc13e9757ca",
@@ -447,9 +447,9 @@
     {
       "sha": "bd01fa79b577e911cc5fcab365f8973d3826fb84",
       "subject": "test(anthropic): cover incomplete synchronous messages streams (#1687)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python synchronous Messages stream tests do not have a TS synchronous API; newly added async regression covers both completion and Messages."
     },
     {
       "sha": "f30533b201e8b860d5212a1c85426fe74de04dce",
@@ -517,9 +517,9 @@
     {
       "sha": "ee7f7768d79a7fdec4f9bb5eb1c5abe9b7b14881",
       "subject": "fix: raise when a Groq, Mistral or Cerebras stream ends before finish_reason (#1680)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Groq, Mistral and Cerebras use shared OpenAI-compatible TS completion path, which guards unfinished choices without inventing a choice in usage-only chunks."
     },
     {
       "sha": "72ae781aa39701812468543579cb7acaac6ff93a",
@@ -636,9 +636,9 @@
     {
       "sha": "9755bcb776eb8a59dcd57613144995b7a6fa7330",
       "subject": "fix(xai): raise when a stream ends before its finish_reason (#1787)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "XAI uses OpenAI-compatible completion path; shared terminal guard is applied. Native Python xAI protobuf reason mapping is not applicable."
     },
     {
       "sha": "4033f70daef65a806ee8b847a262b0e5f2a4b3d3",

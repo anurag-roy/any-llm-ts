@@ -31,6 +31,34 @@ afterEach(() => {
 });
 
 describe("Azure AI inference provider", () => {
+  it("refuses a cross-origin Azure SDK redirect even when client options allow it", async () => {
+    const observed: string[] = [];
+    // Use the real SDK pipeline with a fake terminal HTTP client, not a live endpoint.
+    const sendRequest = vi.fn(
+      async (request: {
+        url: string;
+        headers: { get(name: string): string | undefined; set(name: string, value: string): void };
+      }) => {
+        observed.push(request.url);
+        expect(request.headers.get("api-key")).toBe("fake-key");
+        request.headers.set("location", "https://untrusted.test/next");
+        request.headers.set("content-type", "application/json");
+        return { request, status: 307, headers: request.headers, bodyAsText: "{}" };
+      },
+    );
+    const provider = new AzureProvider({
+      apiBase: "https://provider.test",
+      apiKey: "fake-key",
+      clientOptions: {
+        httpClient: { sendRequest },
+        redirectOptions: { allowCrossOriginRedirects: true },
+      },
+    });
+    await expect(provider.listModels()).rejects.toBeDefined();
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toContain("https://provider.test");
+  });
+
   it("requires an endpoint and either a key or token credential", () => {
     expect(() => new AzureProvider({ apiKey: "key" })).toThrow(/requires apiBase/u);
     expect(
@@ -269,8 +297,14 @@ describe("Azure AI inference provider", () => {
           { function: { arguments: "}" } },
           { id: "first", function: { arguments: " " } },
           { index: 4, id: "explicit", function: { arguments: "{}" } },
-        ].map((call) => ({
-          choices: [{ index: 0, delta: { tool_calls: [call] } }],
+        ].map((call, index) => ({
+          choices: [
+            {
+              index: 0,
+              delta: { tool_calls: [call] },
+              finish_reason: index === 5 ? "tool_calls" : null,
+            },
+          ],
           id: "stream",
         })),
       ),

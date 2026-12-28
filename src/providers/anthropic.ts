@@ -11,8 +11,14 @@ import { isJsonObject, isNumber, isObject, isString } from "../utils.js";
 import { readFile } from "node:fs/promises";
 
 import Anthropic from "@anthropic-ai/sdk";
+import { originBoundFetch } from "../redirects.js";
 
-import { BatchNotCompleteError, MissingApiKeyError, UnsupportedParameterError } from "../errors.js";
+import {
+  BatchNotCompleteError,
+  MissingApiKeyError,
+  ProviderError,
+  UnsupportedParameterError,
+} from "../errors.js";
 import { normalizeOutputConfig } from "../structured-output.js";
 import type {
   Batch,
@@ -56,6 +62,7 @@ import {
   iterateClosing,
   mapAsyncIterable,
   notifyCompletionDispatch,
+  produceClosingAsyncIterable,
   resolveOutputTokenLimit,
   resolvedMaxRetries,
   timeoutRequestOptions,
@@ -118,6 +125,23 @@ export function anthropicClientOptions(options: ProviderOptions["clientOptions"]
   return Object.fromEntries(
     Object.entries(options).filter(([key]) => ANTHROPIC_CLIENT_OPTION_KEYS.has(key)),
   );
+}
+
+/** Require Anthropic's terminal event on natural exhaustion, not caller cancellation. */
+export function completeAnthropicEvents(
+  stream: AsyncIterable<JsonObject>,
+  provider: string,
+): AsyncIterable<JsonObject> {
+  return produceClosingAsyncIterable(stream, async function* (source) {
+    let stopped = false;
+    for await (const event of iterateClosing(source)) {
+      if (event.type === "message_stop") stopped = true;
+      yield event;
+    }
+    if (!stopped) {
+      throw new ProviderError("Stream ended before Anthropic sent message_stop.", { provider });
+    }
+  });
 }
 
 const anthropicFileOperations: FileOperation[] = [
@@ -1012,11 +1036,16 @@ export class AnthropicProvider extends BaseProvider {
       options.apiBase ?? getEnvironmentVariable(config.envApiBase ?? "ANTHROPIC_BASE_URL");
     // SAFETY: The provider contract establishes the asserted representation at this boundary.
     const maxRetries = resolvedMaxRetries(options);
+    // SAFETY: The supplied clientOptions are forwarded to this SDK; the redirect wrapper preserves its fetch contract.
+    const clientOptions = { ...options.clientOptions } as ConstructorParameters<
+      typeof Anthropic
+    >[0];
     this.client =
       client ??
       new Anthropic({
-        ...options.clientOptions,
+        ...clientOptions,
         apiKey: resolveApiKey(options),
+        fetch: originBoundFetch(clientOptions?.fetch),
         ...includeWhen(!(apiBase === undefined), { baseURL: apiBase }),
         ...includeWhen(maxRetries !== undefined, { maxRetries }),
       });
@@ -1063,9 +1092,12 @@ export class AnthropicProvider extends BaseProvider {
           throw new TypeError(`${this.providerName} returned a non-streaming completion response.`);
         }
         return this.protectStream(
-          this.normalizeStream(
-            mapAsyncIterable(stream, (event) => parseJsonObject(event, "Anthropic stream event")),
-            params.model,
+          produceClosingAsyncIterable(
+            completeAnthropicEvents(
+              mapAsyncIterable(stream, (event) => parseJsonObject(event, "Anthropic stream event")),
+              this.providerName,
+            ),
+            (events) => this.normalizeStream(events, params.model),
           ),
         );
       }
@@ -1099,7 +1131,17 @@ export class AnthropicProvider extends BaseProvider {
               requestOptions,
             );
       if (isAsyncIterable(response)) {
-        return this.protectStream(mapAsyncIterable(response, (event) => nativeMessageEvent(event)));
+        return this.protectStream(
+          mapAsyncIterable(
+            completeAnthropicEvents(
+              mapAsyncIterable(response, (event) =>
+                parseJsonObject(event, "Anthropic stream event"),
+              ),
+              this.providerName,
+            ),
+            nativeMessageEvent,
+          ),
+        );
       }
       return nativeMessage(response);
     });

@@ -33,6 +33,7 @@ import {
   rejectMaxRetries,
   unixTimestamp,
 } from "../utils.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { BaseProvider } from "./base.js";
 import { completeProviderMetadata } from "../provider-metadata.js";
 
@@ -188,7 +189,13 @@ function createAzureClient(options: ProviderOptions): AzureInferenceClientLike {
   if (credential === undefined) {
     throw new MissingApiKeyError("azure", "AZURE_API_KEY");
   }
-  return new AzureRestInferenceClient(endpoint, credential, sdkOptions);
+  // Azure JS already declines cross-origin redirects by default. Keep that
+  // protection enabled even if the caller explicitly configured the SDK's
+  // cross-origin option, which only removes Authorization, not api-key.
+  return new AzureRestInferenceClient(endpoint, credential, {
+    ...sdkOptions,
+    redirectOptions: { ...sdkOptions.redirectOptions, allowCrossOriginRedirects: false },
+  });
 }
 
 function messageBody(message: ChatMessage) {
@@ -456,7 +463,10 @@ export class AzureProvider extends BaseProvider {
       if (isAsyncIterable(response)) {
         const indexer = new ToolCallIndexer();
         return this.protectStream(
-          mapAsyncIterable(response, (chunk) => normalizeChunk(chunk, indexer)),
+          requireFinishedChoices(
+            mapAsyncIterable(response, (chunk) => normalizeChunk(chunk, indexer)),
+            "azure",
+          ),
         );
       }
       if (params.stream === true) {

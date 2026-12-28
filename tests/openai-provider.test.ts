@@ -112,6 +112,100 @@ afterEach(() => {
   delete process.env.OPENAI_API_VERSION;
 });
 
+describe("OpenAI-compatible terminal stream guarantees", () => {
+  const payload = { created: 1, id: "test", model: "model" };
+  const params = {
+    messages: [{ content: "hello", role: "user" as const }],
+    model: "model",
+    stream: true as const,
+  };
+  function mockStream(...chunks: unknown[]) {
+    async function* stream() {
+      yield* chunks;
+    }
+    return new OpenAIProvider(
+      config,
+      { apiKey: "test" },
+      fakeClient({
+        chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } },
+      }),
+    );
+  }
+
+  it("rejects incomplete multi-choice streams after yielding received chunks", async () => {
+    const provider = mockStream(
+      {
+        ...payload,
+        choices: [
+          { index: 0, delta: { content: "a" }, finish_reason: "stop" },
+          { index: 1, delta: { content: "b" }, finish_reason: null },
+        ],
+      },
+      {
+        ...payload,
+        choices: [],
+        usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.next()).rejects.toThrow(/finish_reason.*1/u);
+  });
+
+  it("does not reopen a completed choice on trailing usage", async () => {
+    const provider = mockStream(
+      { ...payload, choices: [{ index: 0, delta: { content: "a" }, finish_reason: null }] },
+      { ...payload, choices: [{ index: 0, finish_reason: "stop" }] },
+      {
+        ...payload,
+        choices: [{ index: 0, delta: {}, finish_reason: null }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const values = [];
+    for await (const chunk of result) values.push(chunk);
+    expect(values).toMatchObject([
+      { choices: [{ delta: { content: "a" } }] },
+      { choices: [{ finishReason: "stop" }] },
+      { usage: { totalTokens: 2 } },
+    ]);
+  });
+
+  it("normalizes error payloads instead of yielding empty choices", async () => {
+    const provider = mockStream(
+      { ...payload, choices: [{ index: 0, delta: { content: "start" } }] },
+      { error: { message: "slow down", code: 429 } },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.next()).rejects.toMatchObject({
+      message: "slow down",
+      name: "RateLimitError",
+      statusCode: 429,
+      provider: "test-openai",
+    });
+  });
+
+  it("allows consumers to stop reading a partial stream", async () => {
+    const provider = mockStream({
+      ...payload,
+      choices: [{ index: 0, delta: { content: "start" } }],
+    });
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.return?.()).resolves.toMatchObject({ done: true });
+  });
+});
+
 describe("OpenAI-compatible provider", () => {
   it("advertises image edit on the OpenAI provider", () => {
     expect(createOpenAIProvider({ apiKey: "secret" }).metadata.capabilities.imageEdit).toBe(true);

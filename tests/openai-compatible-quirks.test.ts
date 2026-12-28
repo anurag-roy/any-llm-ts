@@ -855,7 +855,7 @@ describe("OpenAI-compatible provider quirks", () => {
       usage: { completionTokens: 2, promptTokens: 11, totalTokens: 13 },
     });
     expect(chunks[2]).toMatchObject({
-      choices: [],
+      choices: [{ delta: {}, finishReason: "stop", index: 0 }],
       usage: { completionTokens: 3, promptTokens: 12, totalTokens: 15 },
     });
   });
@@ -877,6 +877,12 @@ describe("OpenAI-compatible provider quirks", () => {
         ],
         created: 1,
         id: "partial",
+        model: "model-1",
+      };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
+        created: 1,
+        id: "terminal",
         model: "model-1",
       };
     }
@@ -1181,6 +1187,12 @@ describe("OpenAI-compatible provider quirks", () => {
         id: "chatcmpl-abc",
         model: "magistral-medium-latest",
       };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
+        created: 1,
+        id: "chatcmpl-abc",
+        model: "magistral-medium-latest",
+      };
     }
     async function* plain(): AsyncIterable<JsonObject> {
       yield {
@@ -1191,6 +1203,12 @@ describe("OpenAI-compatible provider quirks", () => {
             index: 0,
           },
         ],
+        created: 1,
+        id: "chatcmpl-abc",
+        model: "mistral-medium-3-5",
+      };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
         created: 1,
         id: "chatcmpl-abc",
         model: "mistral-medium-3-5",

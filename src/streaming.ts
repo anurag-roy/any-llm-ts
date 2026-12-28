@@ -3,8 +3,10 @@ import {
   isAsyncIterable,
   isObject,
   isString,
+  iterateClosing,
   produceClosingAsyncIterable,
 } from "./utils.js";
+import { ProviderError } from "./errors.js";
 import type { JsonObject } from "./types.js";
 import type {
   ChatCompletion,
@@ -16,6 +18,37 @@ import type {
   ToolCall,
   ToolCallDelta,
 } from "./types.js";
+
+/** Reject a naturally exhausted completion stream with unfinished choices.
+ * A completed choice cannot be reopened by a later usage-only chunk.
+ * Explicit consumer cancellation closes the source without an error.
+ */
+export function requireFinishedChoices(
+  stream: AsyncIterable<ChatCompletionChunk>,
+  provider: string,
+): AsyncIterable<ChatCompletionChunk> {
+  return produceClosingAsyncIterable(stream, async function* (source) {
+    const pending = new Set<number>();
+    const finished = new Set<number>();
+    for await (const chunk of iterateClosing(source)) {
+      for (const choice of chunk.choices) {
+        if (choice.finishReason !== null) {
+          finished.add(choice.index);
+          pending.delete(choice.index);
+        } else if (!finished.has(choice.index)) {
+          pending.add(choice.index);
+        }
+      }
+      yield chunk;
+    }
+    if (pending.size > 0) {
+      throw new ProviderError(
+        `Completion stream ended before finish_reason for choice(s) ${[...pending].sort((a, b) => a - b).join(", ")}.`,
+        { provider },
+      );
+    }
+  });
+}
 
 function mergeExtraContent(target: JsonObject, update: JsonObject): void {
   for (const [key, value] of Object.entries(update)) {

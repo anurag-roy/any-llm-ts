@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { originBoundFetch } from "../redirects.js";
 import type OpenAI from "openai";
 
 import { MissingApiKeyError, UnsupportedParameterError } from "../errors.js";
@@ -25,6 +26,7 @@ import {
 } from "../utils.js";
 import {
   anthropicClientOptions,
+  completeAnthropicEvents,
   nativeMessage,
   nativeMessageEvent,
   nativeMessagesRequest,
@@ -82,10 +84,15 @@ export class DeepseekProvider extends OpenAIProvider {
       { ...options, apiBase, apiKey },
       clients.openai,
     );
+    // SAFETY: The supplied clientOptions are forwarded to this SDK; the redirect wrapper preserves its fetch contract.
+    const clientOptions = anthropicClientOptions(options.clientOptions) as ConstructorParameters<
+      typeof Anthropic
+    >[0];
     this.anthropic =
       clients.anthropic ??
       new Anthropic({
-        ...anthropicClientOptions(options.clientOptions),
+        ...clientOptions,
+        fetch: originBoundFetch(clientOptions?.fetch),
         apiKey,
         baseURL: anthropicBase(apiBase),
         ...includeWhen(maxRetries !== undefined, { maxRetries }),
@@ -144,8 +151,14 @@ export class DeepseekProvider extends OpenAIProvider {
           : await this.anthropic.messages.create(request as never, { headers });
       if (isAsyncIterable(response)) {
         return this.protectStream(
-          mapAsyncIterable(response, (event) =>
-            nativeMessageEvent(parseJsonObject(event, "Anthropic stream event")),
+          mapAsyncIterable(
+            completeAnthropicEvents(
+              mapAsyncIterable(response, (event) =>
+                parseJsonObject(event, "Anthropic stream event"),
+              ),
+              this.metadata.name,
+            ),
+            nativeMessageEvent,
           ),
         );
       }

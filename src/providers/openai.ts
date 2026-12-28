@@ -13,6 +13,7 @@ import {
   BatchNotCompleteError,
   InvalidRequestError,
   MissingApiKeyError,
+  normalizeProviderError,
   UnsupportedOperationError,
   UnsupportedParameterError,
 } from "../errors.js";
@@ -62,6 +63,7 @@ import type {
   TranscriptionParams,
   UploadFileParams,
 } from "../types.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { listedModel } from "../model.js";
 import { completeProviderMetadata, completionParamsWithValidatedN } from "../provider-metadata.js";
 import { resolveTranscriptionFile } from "../audio.js";
@@ -1070,7 +1072,10 @@ export class OpenAIProvider extends BaseProvider {
             `${this.metadata.name} returned a non-streaming completion response.`,
           );
         }
-        const chunks = mapAsyncIterable(stream, (chunk) => this.normalizeChunk(chunk));
+        const chunks = requireFinishedChoices(
+          mapAsyncIterable(stream, (chunk) => this.normalizeChunk(chunk)),
+          this.metadata.name,
+        );
         const filtered =
           this.config.quirks?.filterEmptyStreamingChunks === true
             ? filterEmptyStreamingChunks(chunks)
@@ -1723,14 +1728,35 @@ export class OpenAIProvider extends BaseProvider {
 
   protected normalizeChunk<Value>(value: Value): ChatCompletionChunk {
     const response = parseJsonObject(value);
+    const error = response.error;
+    if (isObject(error) || error || response.object === "error") {
+      const details = isObject(error) ? parseJsonObject(error) : response;
+      const status = [details.status_code, details.status, details.code].find(
+        (value) => isNumber(value) && Number.isInteger(value) && value >= 400 && value <= 599,
+      );
+      throw normalizeProviderError(
+        {
+          ...details,
+          message: isString(details.message)
+            ? details.message
+            : isString(error)
+              ? error
+              : "The provider reported an error during streaming.",
+          status,
+        },
+        this.metadata.name,
+      );
+    }
+
     const groq = isObject(response.x_groq) ? parseJsonObject(response.x_groq) : undefined;
     const usage = normalizeUsage(response.usage ?? groq?.usage);
     const normalized: ChatCompletionChunk = {
       choices: (Array.isArray(response.choices) ? response.choices : []).flatMap((entry) => {
         if (!isObject(entry)) return [];
         const choice = parseJsonObject(entry);
-        if (!isObject(choice.delta)) return [];
-        const delta = parseJsonObject(choice.delta);
+        if (!isObject(choice.delta) && choice.finish_reason == null && choice.finishReason == null)
+          return [];
+        const delta = isObject(choice.delta) ? parseJsonObject(choice.delta) : {};
         const extraContent = delta.extra_content ?? delta.extraContent;
         let content = isString(delta.content) || delta.content === null ? delta.content : undefined;
         let reasoning = delta.reasoning ?? delta.reasoning_content;

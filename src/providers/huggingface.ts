@@ -16,6 +16,7 @@ import type {
   ProviderOptions,
 } from "../types.js";
 import { getEnvironmentVariable, mapAsyncIterable } from "../utils.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { OpenAIProvider } from "./openai.js";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -219,8 +220,11 @@ export class HuggingFaceProvider extends OpenAIProvider {
       const stream = this.inference.chatCompletionStream(request as never);
       return Promise.resolve(
         this.protectStream(
-          mapAsyncIterable(stream, (chunk) =>
-            this.normalizeChunk(parseJsonObject(chunk, "Hugging Face completion chunk")),
+          requireFinishedChoices(
+            mapAsyncIterable(stream, (chunk) =>
+              this.normalizeChunk(parseJsonObject(chunk, "Hugging Face completion chunk")),
+            ),
+            this.metadata.name,
           ),
         ),
       );
