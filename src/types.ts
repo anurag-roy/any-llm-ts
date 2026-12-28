@@ -1214,6 +1214,8 @@ export interface ProviderOptions {
 }
 
 export interface OpenAICompatibleOptions extends ProviderOptions {
+  /** Prevent inherited environment credentials from reaching a custom endpoint. */
+  allowEnvApiKey?: boolean;
   apiBase: string;
   envApiBase?: string;
   envApiKey?: string;

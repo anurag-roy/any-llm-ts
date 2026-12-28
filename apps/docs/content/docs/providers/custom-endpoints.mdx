@@ -31,6 +31,10 @@ const local = AnyLLM.createOpenAICompatible({
 });
 ```
 
+To disable lookup of an explicitly configured environment key, set `allowEnvApiKey: false`.
+An explicit `apiKey` still takes precedence; for an intentionally keyless endpoint also set
+`requiresApiKey: false`. This avoids inadvertently using a shared environment credential.
+
 ## Describe capabilities
 
 Custom metadata is conservative by default. Override it when the endpoint supports additional

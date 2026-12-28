@@ -90,7 +90,15 @@ describe("Python source parity contract", () => {
         .map((provider) => provider.name)
         .toSorted();
 
-      expect(actual, capability).toEqual([...expected, ...incremental].toSorted());
+      expect(actual, capability).toEqual(
+        [
+          ...new Set([
+            ...expected,
+            ...incremental,
+            ...(capability === "vision" ? ["minimax"] : []),
+          ]),
+        ].toSorted(),
+      );
     }
   });
 

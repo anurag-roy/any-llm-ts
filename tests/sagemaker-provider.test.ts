@@ -43,7 +43,13 @@ describe("SageMaker provider", () => {
         ],
         created: 123,
         id: "chatcmpl-1",
-        usage: { completion_tokens: 3, prompt_tokens: 5, total_tokens: 8 },
+        usage: {
+          completion_tokens: 3,
+          prompt_tokens: 5,
+          total_tokens: 8,
+          prompt_tokens_details: { cached_tokens: 0 },
+          completion_tokens_details: { reasoning_tokens: 1 },
+        },
       }),
     });
     const provider = new SageMakerProvider({}, fakeClient(send));
@@ -78,7 +84,13 @@ describe("SageMaker provider", () => {
       id: "chatcmpl-1",
       model: "chat-endpoint",
       provider: "sagemaker",
-      usage: { completionTokens: 3, promptTokens: 5, totalTokens: 8 },
+      usage: {
+        completionTokens: 3,
+        promptTokens: 5,
+        totalTokens: 8,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
 
     const command = send.mock.calls[0]?.[0];

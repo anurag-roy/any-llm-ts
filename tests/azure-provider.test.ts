@@ -100,7 +100,13 @@ describe("Azure AI inference provider", () => {
       created: 1_700_000_000,
       id: "azure-completion",
       model: "model-deployment",
-      usage: { completion_tokens: 3, prompt_tokens: 5, total_tokens: 8 },
+      usage: {
+        completion_tokens: 3,
+        prompt_tokens: 5,
+        total_tokens: 8,
+        prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 1 },
+      },
     });
     const provider = new AzureProvider({}, fakeAzure(complete));
 
@@ -167,7 +173,13 @@ describe("Azure AI inference provider", () => {
       ],
       id: "azure-completion",
       provider: "azure",
-      usage: { completionTokens: 3, promptTokens: 5, totalTokens: 8 },
+      usage: {
+        completionTokens: 3,
+        promptTokens: 5,
+        totalTokens: 8,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
   });
 

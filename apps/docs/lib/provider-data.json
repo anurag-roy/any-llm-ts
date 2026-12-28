@@ -1775,7 +1775,7 @@
       "responses": false,
       "streaming": true,
       "videoGeneration": false,
-      "vision": false
+      "vision": true
     },
     "documentationUrl": "https://platform.minimax.io/docs/api-reference/text-openai-api",
     "name": "minimax",
@@ -2025,10 +2025,10 @@
       "videoGeneration": false,
       "vision": true
     },
-    "documentationUrl": "https://studio.nebius.com/api-reference/",
+    "documentationUrl": "https://docs.tokenfactory.nebius.com/",
     "name": "nebius",
     "requiresApiKey": true,
-    "apiBase": "https://api.studio.nebius.ai/v1",
+    "apiBase": "https://api.tokenfactory.nebius.com/v1",
     "envApiBase": "NEBIUS_API_BASE",
     "envApiKey": "NEBIUS_API_KEY",
     "supportsCompletionN": true,

@@ -116,7 +116,9 @@ export class AnyLLM {
         capabilities,
       }),
       ...includeWhen(!(options.envApiBase === undefined), { envApiBase: options.envApiBase }),
-      ...includeWhen(!(options.envApiKey === undefined), { envApiKey: options.envApiKey }),
+      ...includeWhen(options.allowEnvApiKey !== false && options.envApiKey !== undefined, {
+        envApiKey: options.envApiKey,
+      }),
       ...includeWhen(!(options.requiresApiKey === undefined), {
         requiresApiKey: options.requiresApiKey,
       }),

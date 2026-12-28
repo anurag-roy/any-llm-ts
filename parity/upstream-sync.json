@@ -55,9 +55,9 @@
     {
       "sha": "95ab3d0e3ccc76f45c4ba0063347380648ac1f6d",
       "subject": "fix(ollama): detect incomplete chat streams (#1661)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "stream-correctness",
-      "note": "OpenAI-compatible TS Ollama now guards unfinished observed choices, but Python native API requires done even on a wholly empty stream; assess explicit terminal marker behavior for Ollama compatibility endpoint."
+      "note": "Ollama uses the shared OpenAI-compatible stream path, including batch 2 per-choice EOF terminal validation."
     },
     {
       "sha": "4a7ac740e1023b679529667ecbc7a7743a719bac",
@@ -76,9 +76,9 @@
     {
       "sha": "4cb3657741cc10a973174bfce520705e665faf0d",
       "subject": "fix(groq): allow supported structured output streaming (#1631)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Groq registry no longer rejects structured streaming unconditionally; injected SDK fetch tests assert request response_format and terminal result."
     },
     {
       "sha": "a0c24dda8207a7e40508c16d49c4fd70c97138c2",
@@ -90,16 +90,16 @@
     {
       "sha": "285630138f9af2a80383d771fd408ec0ad9f58fb",
       "subject": "fix(huggingface): keep each streamed choice's own index (#1668)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "HF already preserves choice.index via OpenAI normalizer; batch 4 test exercises index 2 on multiple chunks."
     },
     {
       "sha": "d256472da6f4b1ec277f01299bd98fbd93ca36c5",
       "subject": "fix(watsonx): keep image content parts when response_format is set (#1670)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Watsonx inlineStructuredOutput preserves the original image parts array and prepends a text instruction rather than flattening it."
     },
     {
       "sha": "d9f36483cbb86915ff371b49bba508899ca5052b",
@@ -223,23 +223,23 @@
     {
       "sha": "99eb893fe33d8f94739411063059130198a02afa",
       "subject": "docs: fix the README license link (#1694)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "The TypeScript README already references ./LICENSE, which exists."
     },
     {
       "sha": "8bf30629b66b78d2bf17d37c5f4e7f6e3f65f839",
       "subject": "fix: raise when a HuggingFace, Together or watsonx stream ends before finish_reason (#1708)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Hugging Face and Together now use shared terminal-choice guard; native watsonx stream still needs separate assessment and test."
+      "note": "Watsonx now validates finished choices after normalized native stream; HF and Together covered by batch 2."
     },
     {
       "sha": "031412accd16564a8e3f954afae6ce7e8d9dab80",
       "subject": "feat(openai-compatible): let a custom endpoint ignore the environment key (#1682)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Added opt-out for explicitly configured envApiKey; explicit apiKey still wins; injected-fetch test verifies shared key not sent."
     },
     {
       "sha": "6933f6a57b81bc134bc1c4bf6a0660c4c55d7527",
@@ -293,9 +293,9 @@
     {
       "sha": "77117814d60c109e2715de9706837636fe223c60",
       "subject": "fix(ollama): pass keep_alive as a request field instead of an option (#1713)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "The Python native Ollama client put keep_alive into its nested options parameter. TS uses OpenAI compatibility, not native chat options; providerOptions already pass as top-level fields. This does not claim the compatible endpoint supports the native keep_alive extension."
     },
     {
       "sha": "5a08bc34d430a763542a4539fd1364619d2cafb3",
@@ -321,9 +321,9 @@
     {
       "sha": "d7306a31057ee8b278cae4619df236c5de2eadf8",
       "subject": "fix(groq): default speech response_format to wav (#1728)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Groq defaults to wav only if omitted, preserving explicit format; tested on SDK request."
     },
     {
       "sha": "1b00d3997214c1c1c724356072c1d3c62314cba7",
@@ -335,16 +335,16 @@
     {
       "sha": "e06e4009db65d3173f84c6d4ec5d5cc13e9757ca",
       "subject": "fix(exceptions): read status and code off botocore errors (#1742)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "AWS JS SDK Bedrock/SageMaker exceptions map $metadata.httpStatusCode and modeled name; bare streaming ThrottlingException maps to rate limit."
     },
     {
       "sha": "668d44792959cd0854a285aae9d1bb75ef10a391",
       "subject": "fix(cerebras): pass api_base to the client (#1743)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Cerebras is an OpenAI-compatible registry provider; configured apiBase is already used to construct the shared client."
     },
     {
       "sha": "a45c9d6a94216370669936a78c55e0c8f7b97c5c",
@@ -363,9 +363,9 @@
     {
       "sha": "30890724db5910bc355adeb001a27776df84ffcc",
       "subject": "fix(ollama): reuse one id for every chunk of a stream (#1734)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "The issue was the Python native Ollama converter generating a new ID per chunk. TS uses Ollama OpenAI-compatible stream IDs from the wire; it does not generate a fresh ID in the converter."
     },
     {
       "sha": "574ab62d0c777a23c19cac49ce322601afad3279",
@@ -377,9 +377,9 @@
     {
       "sha": "bd3c059395f0ba1a986eeef7136b509ed35cefc3",
       "subject": "fix(minimax): report image input support for completions (#1725)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Enabled MiniMax image-input metadata and overlay in unchanged upstream baseline parity test."
     },
     {
       "sha": "b294d2c4ca32f18bf6ce063c3701f937305b3f57",
@@ -391,9 +391,9 @@
     {
       "sha": "fffcd5665cbdeb154dce551fe20da37ee9141a1c",
       "subject": "fix: huggingface and watsonx streamed chunks now share one id per stream (#1745)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "HF preserves first nonempty wire ID or synthetic fallback; Watsonx generates one completion ID per normalized stream. Tests assert stable IDs."
     },
     {
       "sha": "1c5b500286010ef3fd22f114cb38f5f2d2b69b80",
@@ -426,9 +426,9 @@
     {
       "sha": "e4b685d37bef8cf5f3bb38fe3f9f782745acada3",
       "subject": "build(deps): bump peter-evans/create-pull-request from 8.1.1 to 8.1.3 (#1702)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python pre-commit-update workflow dependency bump; TS only has ci.yml and release.yml, neither uses that workflow."
     },
     {
       "sha": "472cccb9711324d42f351e4444746486a2fed2bf",
@@ -454,9 +454,9 @@
     {
       "sha": "f30533b201e8b860d5212a1c85426fe74de04dce",
       "subject": "refactor(tests): group provider models and client settings (#1709)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python pytest provider_config and integration fixtures refactor; TS Vitest harness does not share these fixtures."
     },
     {
       "sha": "4c4b8dbadb4f7061b2483fc579528b114b192a81",
@@ -559,16 +559,16 @@
     {
       "sha": "91858afd2cd207152e948188685916312e21d8be",
       "subject": "fix(cohere): pass api_base to the client (#1754)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Cohere uses its OpenAI-compatible endpoint and explicitly passes configured apiBase via the shared SDK."
     },
     {
       "sha": "77133ab9eae1218bf99cdf2963f2393104d97694",
       "subject": "fix(nebius): use the Token Factory endpoint and docs URL (#1750)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Nebius updates the public default URL and documentation URL to Token Factory."
     },
     {
       "sha": "7d6341107d79c0fe8ce7c5e59a00fc636718eae8",
@@ -601,30 +601,30 @@
     {
       "sha": "4e632b68d697ef04dd18b4c75166a9e5a042904e",
       "subject": "tests(anthropic): accept the APIConnectionError that anthropic 2.17 raises for a dropped stream (#1761)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python anthropic SDK 2.17-specific test exception type; JS SDK and test fixtures differ."
     },
     {
       "sha": "a53f993bb34ef0d598ca3d739781cfb1089385d9",
       "subject": "fix(tools): use the type arguments of generic Pydantic models in tool schemas (#1760)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python Pydantic generic schema introspection; TS accepts explicit JSON tool schemas, not Python model annotations."
     },
     {
       "sha": "fa1edb9c8d3933daa9df5e88f07732263a6c14cb",
       "subject": "fix(tools): include dataclass InitVar inputs in tool schemas (#1777)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python dataclass InitVar introspection; TS accepts explicit JSON tool schemas."
     },
     {
       "sha": "90b720c4c91871959e79950a359c9f8031fe8dc9",
       "subject": "fix(vertexaianthropic): pass api_base to the client (#1776)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "VertexAnthropic SDK options already resolve and pass baseURL from apiBase or VERTEXAI_ANTHROPIC_API_BASE."
     },
     {
       "sha": "d02c5ce73141a1c0e161da3c7ef326e821015f6b",
@@ -657,9 +657,9 @@
     {
       "sha": "b44266b4dfbaaac2048fbc825655a985a2928072",
       "subject": "fix(xai): send a single stop string as a list (#1778)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "xAI OpenAI-compatible request converts a stop string to a singleton array; SDK wire regression."
     },
     {
       "sha": "409fe0b85be7b2f03ef68af0865c096b9152d539",
@@ -685,16 +685,16 @@
     {
       "sha": "f6807570946aa9bf40d4599de502e9c766f12be5",
       "subject": "fix(tools): use the underlying type of NewType parameters (#1774)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python NewType introspection; TS accepts explicit JSON tool schemas."
     },
     {
       "sha": "2524f8a157bbb70a9ea09769159032fd9b0cc1f7",
       "subject": "fix(xai): pass api_base to the client as api_host (#1766)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Native xAI Python gRPC api_host format differs from TS OpenAI-compatible HTTP transport; TS already configures HTTP apiBase."
     },
     {
       "sha": "c7baac48561ee321278c5ae046c6c06cfe443133",
@@ -706,9 +706,9 @@
     {
       "sha": "935d65ff9753e6d83d3108b9c97966006441d61b",
       "subject": "fix(ollama): wrap a string stop in a list (#1768)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ollama OpenAI-compatible request converts a stop string to a singleton array; SDK wire regression."
     },
     {
       "sha": "5bd1ab3d5623a8bc57eca7ea58d48ba480bf7a16",
@@ -748,23 +748,23 @@
     {
       "sha": "f7b31234262ba754f1e3ef593665d1a92a65e480",
       "subject": "fix(tools): use root schemas for Pydantic RootModel parameters (#1773)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python Pydantic RootModel schema introspection; TS accepts explicit JSON tool schemas."
     },
     {
       "sha": "7b730f409928eb3ad07c1a833f3d755a3d7dc387",
       "subject": "tests: replace Together's retired gpt-oss-120b model (#1798)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Changes only Python credentialed provider test model configuration; TS mocked suite is independent of live retired model."
     },
     {
       "sha": "cd8d77f517b5db4e73a0bc6cad47607395b32879",
       "subject": "fix(openai): replace the retired gpt-5 test models (#1797)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Changes only Python credentialed test models; TS mocked suite is independent of live retired model."
     },
     {
       "sha": "6f6bd10efb1f0eb30bb44dbabbfda99fddb484a5",
@@ -797,16 +797,16 @@
     {
       "sha": "de418c458f0e2b51759c787a343b63f486955e67",
       "subject": "Merge commit from fork",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Batch 3 Sarvam uses originBoundFetch, strips Bearer authorization, and refuses cross-origin redirect/replay; verified by injected-fetch tests."
     },
     {
       "sha": "b751c772cf4ff643ef6e8f9ec7a9dd475465a0fe",
       "subject": "test(cohere): keep the exception tests type-checking on cohere 7.4 (#1844)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python Cohere SDK 7.4 type-checking test change; TS uses OpenAI-compatible SDK."
     },
     {
       "sha": "6c2dde594c3cb72b167aa70b90c7086016ba095a",
@@ -818,16 +818,16 @@
     {
       "sha": "4f1287f697f57f7562a6282b9e6da216648a184e",
       "subject": "fix(provider): normalize provider enum lookup (#1808)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "The registry already normalizes provider names with trim/lowercase; existing AnyLLM tests exercise this."
     },
     {
       "sha": "2a365745df683cd28c62f0b4ea092a7cedde9760",
       "subject": "fix(xai,together): map max_completion_tokens to max_tokens (#1815)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "xAI and Together translate maxCompletionTokens to max_tokens; SDK wire regressions."
     },
     {
       "sha": "5a2f214883b2693272e08073d6cce1b3fa59a457",
@@ -839,16 +839,16 @@
     {
       "sha": "d6a460f284f7d679fc30087a73c5c8b3520d6abb",
       "subject": "fix: keep cached and reasoning token details for HuggingFace, Azure, SageMaker and watsonx (#1823)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Shared usage details helper preserves provider details plus normalized cachedTokens and reasoningTokens, including zero, on HF, Azure, SageMaker and Watsonx. Adapter fixtures cover the details."
     },
     {
       "sha": "1a72b93a648e0df9e4d95b5d01fea36de7796acc",
       "subject": "fix(tools): exclude init=False dataclass fields from tool schemas (#1825)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python dataclass init=False introspection; TS accepts explicit JSON tool schemas."
     },
     {
       "sha": "6331cd3155aae1522d113d5740f211b5743bfcc0",
@@ -888,16 +888,16 @@
     {
       "sha": "1f3be1b0012276e3c1ac69498066b7fa59f40a66",
       "subject": "tests: replace removed Nebius image model (#1885)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Changes only Python credentialed test model configuration; TS mocked tests are independent of removed Nebius model."
     },
     {
       "sha": "979f88c11e74d2066b4a3a0c775e3929ce91d501",
       "subject": "fix(usage): keep explicit zero cached tokens (#1883)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Bedrock retains zero cached read token counts; Gemini and Groq already use numeric rather than truthy checks. Bedrock fixture tests zero with cache write and corrected prompt/total counts."
     },
     {
       "sha": "771b76510d1eecb636b13b41a8db96519f36c338",

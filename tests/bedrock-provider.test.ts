@@ -145,7 +145,7 @@ describe("Bedrock provider", () => {
         },
         stopReason: "tool_use",
         usage: {
-          cacheReadInputTokens: 2,
+          cacheReadInputTokens: 0,
           cacheWriteInputTokens: 1,
           inputTokens: 10,
           outputTokens: 5,
@@ -265,9 +265,9 @@ describe("Bedrock provider", () => {
       provider: "bedrock",
       usage: {
         completionTokens: 5,
-        promptTokens: 13,
-        promptTokensDetails: { cachedTokens: 2 },
-        totalTokens: 18,
+        promptTokens: 11,
+        promptTokensDetails: { cachedTokens: 0 },
+        totalTokens: 16,
       },
     });
   });

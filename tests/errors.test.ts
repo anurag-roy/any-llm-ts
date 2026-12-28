@@ -49,6 +49,37 @@ describe("provider error normalization", () => {
     expect(normalized.cause).toBe(original);
   });
 
+  it("recognizes AWS JS service and stream exception metadata", () => {
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("denied"), {
+          name: "AccessDeniedException",
+          $metadata: { httpStatusCode: 403 },
+        }),
+        "bedrock",
+      ),
+    ).toMatchObject({
+      name: "AuthenticationError",
+      code: "AccessDeniedException",
+      statusCode: 403,
+    });
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("slow"), {
+          name: "ThrottlingException",
+          $metadata: { httpStatusCode: 429 },
+        }),
+        "sagemaker",
+      ),
+    ).toBeInstanceOf(RateLimitError);
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("slow"), { name: "ThrottlingException" }),
+        "bedrock",
+      ),
+    ).toBeInstanceOf(RateLimitError);
+  });
+
   it("classifies file-operation 404s as ProviderFileNotFoundError", () => {
     const normalized = normalizeProviderError(
       { message: "File not found", status: 404 },

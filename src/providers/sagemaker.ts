@@ -1,3 +1,4 @@
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonValue } from "../utils.js";
@@ -141,11 +142,14 @@ function usage(value: JsonValue | undefined): CompletionUsage | undefined {
   if (Object.keys(raw).length === 0) return undefined;
   const completionTokens = Number(raw.completion_tokens ?? 0);
   const promptTokens = Number(raw.prompt_tokens ?? 0);
-  return {
-    completionTokens,
-    promptTokens,
-    totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
-  };
+  return withUsageDetails(
+    {
+      completionTokens,
+      promptTokens,
+      totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
+    },
+    raw,
+  );
 }
 
 function normalizeCompletion(value: JsonValue | undefined, model: string): ChatCompletion {

@@ -186,6 +186,7 @@ export class TogetherProvider extends OpenAIProvider {
         envApiKey: "TOGETHER_API_KEY",
         name: "together",
         quirks: {
+          maxCompletionTokensAsMaxTokens: true,
           rejectSpeechInstructions: true,
           rejectSpeechSpeed: true,
           responseFormatMode: "together",

@@ -104,6 +104,12 @@ SDK dependency. Verda is a registry-defined compatible provider. The parity test
 these two individually reviewed changes on the unchanged baseline; neither adapter has been
 verified against a live provider by this run.
 
+The fourth batch updates the Groq, Nebius, MiniMax, Together, xAI and Ollama provider contracts;
+allows clients to opt out of configured environment API keys; and improves SDK-shaped AWS errors,
+explicit cache-read zero counts, and normalized cached/reasoning-token details. Hugging Face and
+watsonx streams retain one completion ID, and watsonx rejects naturally exhausted unfinished
+choices. The baseline capability matrix remains unchanged (MiniMax vision is an explicit overlay).
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

@@ -169,7 +169,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
       reasoningField: "reasoning",
       rejectResponsesMaxToolCalls: true,
       rejectSpeechInstructions: true,
-      rejectStreamingResponseFormat: true,
+      defaultSpeechResponseFormat: "wav",
       speechInstructionsHint:
         "Groq steers delivery with bracketed direction tags inside `input`, such as `[cheerful]`.",
       speechResponseFormats: ["flac", "mp3", "wav"],
@@ -242,7 +242,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
   },
   {
     apiBase: "https://api.minimax.io/v1",
-    capabilities: capabilities({ listModels: false, reasoning: true }),
+    capabilities: capabilities({ listModels: false, reasoning: true, vision: true }),
     documentationUrl: "https://platform.minimax.io/docs/api-reference/text-openai-api",
     envApiBase: "MINIMAX_API_BASE",
     envApiKey: "MINIMAX_API_KEY",
@@ -276,7 +276,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     name: "mzai",
   },
   {
-    apiBase: "https://api.studio.nebius.ai/v1",
+    apiBase: "https://api.tokenfactory.nebius.com/v1",
     capabilities: capabilities({
       embedding: true,
       moderation: true,
@@ -284,7 +284,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
       responses: true,
       vision: true,
     }),
-    documentationUrl: "https://studio.nebius.com/api-reference/",
+    documentationUrl: "https://docs.tokenfactory.nebius.com/",
     envApiBase: "NEBIUS_API_BASE",
     envApiKey: "NEBIUS_API_KEY",
     name: "nebius",
@@ -316,6 +316,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     documentationUrl: "https://docs.ollama.com/api/openai-compatibility",
     envApiBase: "OLLAMA_HOST",
     name: "ollama",
+    quirks: { stopStringAsArray: true },
     requiresApiKey: false,
     supportsCompletionN: false,
   },
@@ -447,7 +448,11 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "XAI_API_BASE",
     envApiKey: "XAI_API_KEY",
     name: "xai",
-    quirks: { rejectStreamingResponseFormat: true },
+    quirks: {
+      rejectStreamingResponseFormat: true,
+      maxCompletionTokensAsMaxTokens: true,
+      stopStringAsArray: true,
+    },
   },
   {
     apiBase: "https://api.z.ai/api/paas/v4",

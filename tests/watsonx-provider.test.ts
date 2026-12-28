@@ -59,7 +59,13 @@ describe("Watsonx provider", () => {
         created: 123,
         id: "chatcmpl-1",
         model_id: "ibm/granite",
-        usage: { completion_tokens: 4, prompt_tokens: 6, total_tokens: 10 },
+        usage: {
+          completion_tokens: 4,
+          prompt_tokens: 6,
+          total_tokens: 10,
+          prompt_tokens_details: { cached_tokens: 0 },
+          completion_tokens_details: { reasoning_tokens: 1 },
+        },
       },
     });
     const client = fakeClient({ textChat });
@@ -113,7 +119,13 @@ describe("Watsonx provider", () => {
       id: "chatcmpl-1",
       model: "ibm/granite",
       provider: "watsonx",
-      usage: { completionTokens: 4, promptTokens: 6, totalTokens: 10 },
+      usage: {
+        completionTokens: 4,
+        promptTokens: 6,
+        totalTokens: 10,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
     expect(textChat).toHaveBeenCalledWith({
       frequencyPenalty: 0,
@@ -284,6 +296,9 @@ describe("Watsonx provider", () => {
       });
       expect(chunks[1]?.choices[0]?.delta.toolCalls?.[0]?.id).toMatch(/^call_/u);
       expect(chunks[2]?.choices).toEqual([]);
+      expect(chunks[0]?.id).toMatch(/^chatcmpl-/u);
+      expect(chunks[1]?.id).toBe(chunks[0]?.id);
+      expect(chunks[2]?.id).toBe(chunks[0]?.id);
     }
   });
 

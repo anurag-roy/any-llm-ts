@@ -92,7 +92,13 @@ describe("Hugging Face provider", () => {
       id: "chat-1",
       model: "org/model",
       system_fingerprint: "fp",
-      usage: { completion_tokens: 1, prompt_tokens: 2, total_tokens: 3 },
+      usage: {
+        completion_tokens: 1,
+        prompt_tokens: 2,
+        total_tokens: 3,
+        prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 1 },
+      },
     });
     const provider = new HuggingFaceProvider(
       { apiKey: "hf-token" },
@@ -114,7 +120,11 @@ describe("Hugging Face provider", () => {
         },
       ],
       provider: "huggingface",
-      usage: { totalTokens: 3 },
+      usage: {
+        totalTokens: 3,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
     expect(chatCompletion).toHaveBeenCalledWith(expect.objectContaining({ max_tokens: 100 }));
     expect(chatCompletion.mock.calls[0]?.[0]).not.toHaveProperty("max_completion_tokens");
@@ -152,12 +162,18 @@ describe("Hugging Face provider", () => {
         choices: [
           {
             delta: { content: "Hi", role: "assistant" },
-            finish_reason: "stop",
-            index: 0,
+            finish_reason: null,
+            index: 2,
           },
         ],
         created: 1,
         id: "chunk-1",
+        model: "org/model",
+      };
+      yield {
+        choices: [{ delta: {}, finish_reason: "stop", index: 2 }],
+        created: 2,
+        id: "chunk-2",
         model: "org/model",
       };
     }
@@ -177,7 +193,8 @@ describe("Hugging Face provider", () => {
     // SAFETY: This test double implements the provider surface exercised by this test.
     for await (const chunk of stream as AsyncIterable<ChatCompletionChunk>) values.push(chunk);
     expect(values).toMatchObject([
-      { choices: [{ delta: { content: "Hi" } }], provider: "huggingface" },
+      { id: "chunk-1", choices: [{ index: 2, delta: { content: "Hi" } }], provider: "huggingface" },
+      { id: "chunk-1", choices: [{ index: 2, finishReason: "stop" }] },
     ]);
   });
 

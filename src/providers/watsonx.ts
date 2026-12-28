@@ -1,3 +1,4 @@
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject } from "../utils.js";
@@ -26,9 +27,10 @@ import type {
 import {
   compactObject,
   getEnvironmentVariable,
-  iterateClosing,
+  mapAsyncIterable,
   rejectMaxRetries,
 } from "../utils.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { BaseProvider } from "./base.js";
 import { completeProviderMetadata } from "../provider-metadata.js";
 
@@ -174,11 +176,14 @@ function usage(value: JsonValue | undefined): CompletionUsage | undefined {
   if (Object.keys(raw).length === 0) return undefined;
   const completionTokens = Number(raw.completion_tokens ?? 0);
   const promptTokens = Number(raw.prompt_tokens ?? 0);
-  return {
-    completionTokens,
-    promptTokens,
-    totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
-  };
+  return withUsageDetails(
+    {
+      completionTokens,
+      promptTokens,
+      totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
+    },
+    raw,
+  );
 }
 
 function normalizeCompletion<Value>(value: Value): ChatCompletion {
@@ -221,7 +226,7 @@ function streamData<Value>(value: Value): JsonValue | undefined {
   return "data" in event ? event.data : parseJsonObject(value);
 }
 
-function normalizeChunk<Value>(value: Value): ChatCompletionChunk {
+function normalizeChunk<Value>(value: Value, streamId: string): ChatCompletionChunk {
   const chunk = objectValue(streamData(value));
   const choices = Array.isArray(chunk.choices) ? chunk.choices : [];
   const chunkUsage = usage(chunk.usage);
@@ -241,7 +246,7 @@ function normalizeChunk<Value>(value: Value): ChatCompletionChunk {
       };
     }),
     created: Number(chunk.created ?? 0),
-    id: `chatcmpl-${randomUUID()}`,
+    id: streamId,
     model: isString(chunk.model_id) ? chunk.model_id : isString(chunk.model) ? chunk.model : "",
     object: "chat.completion.chunk",
     provider: "watsonx",
@@ -343,10 +348,9 @@ function completionRequest(params: CompletionParams, configuration: WatsonxConfi
   });
 }
 
-async function* normalizeStream<Value>(
-  values: AsyncIterable<Value>,
-): AsyncIterable<ChatCompletionChunk> {
-  for await (const value of iterateClosing(values)) yield normalizeChunk(value);
+function normalizeStream<Value>(values: AsyncIterable<Value>): AsyncIterable<ChatCompletionChunk> {
+  const streamId = `chatcmpl-${randomUUID()}`;
+  return mapAsyncIterable(values, (value) => normalizeChunk(value, streamId));
 }
 
 /** IBM watsonx.ai chat adapter using IBM's official Node SDK. */
@@ -385,7 +389,7 @@ export class WatsonxProvider extends BaseProvider {
           returnObject: true,
         } as never),
       );
-      return this.protectStream(normalizeStream(stream));
+      return this.protectStream(requireFinishedChoices(normalizeStream(stream), "watsonx"));
     }
     return this.execute(async () => {
       // SAFETY: completionRequest maps the public request into Watsonx's text-chat contract.

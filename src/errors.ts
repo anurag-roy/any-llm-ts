@@ -141,6 +141,8 @@ export class BatchNotCompleteError extends AnyLLMError {
 type RetryAfterHeaderName = "retry-after" | "Retry-After" | "retry-after-ms" | "Retry-After-Ms";
 
 interface ErrorRecord {
+  $metadata?: { httpStatusCode?: number };
+  name?: string;
   "Retry-After"?: string | number;
   "Retry-After-Ms"?: string | number;
   "retry-after"?: string | number;
@@ -253,13 +255,18 @@ export function normalizeProviderError(
   const record = asRecord(cause);
   const nested = asRecord(record?.error);
   const response = asRecord(record?.response);
+  const aws = provider === "bedrock" || provider === "sagemaker";
   const statusCode =
     numberValue(record?.status) ??
     numberValue(record?.statusCode) ??
     numberValue(nested?.status) ??
     numberValue(response?.statusCode) ??
-    numberValue(response?.status);
-  const code = stringValue(nested?.code) ?? stringValue(record?.code);
+    numberValue(response?.status) ??
+    (aws ? numberValue(record?.$metadata?.httpStatusCode) : undefined);
+  const code =
+    stringValue(nested?.code) ??
+    stringValue(record?.code) ??
+    (aws ? stringValue(record?.name) : undefined);
   const param = stringValue(nested?.param) ?? stringValue(record?.param);
   const errorType = stringValue(nested?.type) ?? stringValue(record?.type);
   const message =
@@ -283,7 +290,7 @@ export function normalizeProviderError(
       ? new ProviderFileNotFoundError(message, options)
       : new ModelNotFoundError(message, options);
   }
-  if (statusCode === 429) {
+  if (statusCode === 429 || (aws && statusCode === undefined && code === "ThrottlingException")) {
     const retryAfter = retryAfterHint(record, provider);
     return new RateLimitError(
       message,

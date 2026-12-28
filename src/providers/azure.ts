@@ -1,3 +1,4 @@
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonValue, parseOptionalJsonObject } from "../utils.js";
@@ -284,11 +285,14 @@ function finishReason(value: JsonValue | undefined): FinishReason {
 function usage(value: JsonValue | undefined): CompletionUsage | undefined {
   if (!isObject(value)) return undefined;
   const raw = parseJsonObject(value);
-  return {
-    completionTokens: Number(raw.completion_tokens ?? 0),
-    promptTokens: Number(raw.prompt_tokens ?? 0),
-    totalTokens: Number(raw.total_tokens ?? 0),
-  };
+  return withUsageDetails(
+    {
+      completionTokens: Number(raw.completion_tokens ?? 0),
+      promptTokens: Number(raw.prompt_tokens ?? 0),
+      totalTokens: Number(raw.total_tokens ?? 0),
+    },
+    raw,
+  );
 }
 
 function normalizedToolCalls(value: JsonValue | undefined): ToolCall[] | undefined {

@@ -1,3 +1,4 @@
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonObjectArray, parseOptionalJsonObject } from "../utils.js";
@@ -149,6 +150,8 @@ interface OpenAIProviderConfig {
 
 interface OpenAIProviderQuirks {
   defaultModelOwner?: string;
+  defaultSpeechResponseFormat?: SpeechParams["responseFormat"];
+  stopStringAsArray?: boolean;
   filterEmptyStreamingChunks?: boolean;
   finishReasonMap?: Record<string, Exclude<FinishReason, null>>;
   maxCompletionTokensAsMaxTokens?: boolean;
@@ -551,26 +554,7 @@ function normalizeUsage(value: JsonValue | undefined): CompletionUsage | undefin
       parseJsonObject(normalized)[field] = timing;
     }
   }
-  const completionTokensDetails = usage.completion_tokens_details ?? usage.completionTokensDetails;
-  const promptTokensDetails = usage.prompt_tokens_details ?? usage.promptTokensDetails;
-  if (isObject(completionTokensDetails)) {
-    normalized.completionTokensDetails = parseJsonObject(completionTokensDetails);
-  }
-  if (isObject(promptTokensDetails)) {
-    normalized.promptTokensDetails = parseJsonObject(promptTokensDetails);
-  }
-  const detailsCached =
-    normalized.promptTokensDetails?.cachedTokens ?? normalized.promptTokensDetails?.cached_tokens;
-  const cachedTokens =
-    detailsCached ?? usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cache_hit_tokens;
-  if (isNumber(cachedTokens)) {
-    if (normalized.promptTokensDetails === undefined) {
-      normalized.promptTokensDetails = { cachedTokens };
-    } else {
-      normalized.promptTokensDetails.cachedTokens = cachedTokens;
-    }
-  }
-  return normalized;
+  return withUsageDetails(normalized, usage);
 }
 
 function normalizeFinishReason(
@@ -1339,6 +1323,7 @@ export class OpenAIProvider extends BaseProvider {
 
   override async speech(params: SpeechParams): Promise<Uint8Array> {
     this.refuseUnsupportedSpeech(params);
+    const responseFormat = params.responseFormat ?? this.config.quirks?.defaultSpeechResponseFormat;
     return this.execute(async () => {
       const requestOptions = this.mediaRequestOptions(params.providerOptions);
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
@@ -1347,9 +1332,7 @@ export class OpenAIProvider extends BaseProvider {
         model: params.model,
         voice: params.voice,
         ...includeWhen(params.instructions !== undefined, { instructions: params.instructions }),
-        ...includeWhen(params.responseFormat !== undefined, {
-          response_format: params.responseFormat,
-        }),
+        ...includeWhen(responseFormat !== undefined, { response_format: responseFormat }),
         ...includeWhen(params.speed !== undefined, { speed: params.speed }),
         ...withoutExtraQuery(params.providerOptions),
       } as never;
@@ -1595,6 +1578,8 @@ export class OpenAIProvider extends BaseProvider {
     };
 
     const quirks = this.config.quirks;
+    if (quirks?.stopStringAsArray === true && isString(request.stop))
+      Object.assign(request, { stop: [request.stop] });
     if (
       quirks?.maxCompletionTokensAsMaxTokens === true &&
       request.max_completion_tokens !== undefined

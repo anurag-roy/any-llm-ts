@@ -975,7 +975,9 @@ function normalizedUsage(value: JsonValue | undefined): CompletionUsage | undefi
     completionTokens: output,
     promptTokens: prompt,
     totalTokens: prompt + output,
-    ...includeWhen(!(cacheRead === 0), { promptTokensDetails: { cachedTokens: cacheRead } }),
+    ...includeWhen(isNumber(usage.cacheReadInputTokens), {
+      promptTokensDetails: { cachedTokens: cacheRead },
+    }),
   };
 }
 
