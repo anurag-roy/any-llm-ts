@@ -118,9 +118,9 @@
     {
       "sha": "85afbffa010c3050617457db8a698bb758fcf97f",
       "subject": "feat(sarvam): add Sarvam AI provider using the sarvamai SDK (#1676)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Sarvam v2 adapter reuses OpenAI wire JSON/SSE with subscription-key and origin-bound fetch, explicit token/stream/extra-content handling, compatible model listing and reasoning. No Python SDK dependency or live test."
     },
     {
       "sha": "bfe595c811b1a70a4f1af11dd4e147ae27e6b898",
@@ -302,21 +302,21 @@
       "subject": "fix: raise when an Azure, Bedrock, Liner, otari or Sarvam stream ends before finish_reason (#1712)",
       "status": "pending",
       "priority": "stream-correctness",
-      "note": "Azure uses shared terminal-choice guard; Bedrock, Liner, Otari and new Sarvam need separate assessment."
+      "note": "Azure and Sarvam now use shared terminal-choice guard; Bedrock, Liner and Otari still need separate assessment."
     },
     {
       "sha": "3ba48ed92be80fa9a2b64f95c404b94f98a82d14",
       "subject": "feat(provider): add Verda as a registry provider (#1721)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Verda registry row, verified upstream tier, reasoning/vision/Responses capability, one-choice limit and env defaults; actual OpenAI SDK mock request."
     },
     {
       "sha": "dcb0cee30810518c51e893b00549159b28d85dd5",
       "subject": "fix(zai): switch CI reasoning model to glm-5.3-flash (#1726)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python CI model selection only; no corresponding ZAI reasoning integration matrix or model default in TypeScript."
     },
     {
       "sha": "d7306a31057ee8b278cae4619df236c5de2eadf8",

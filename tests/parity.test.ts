@@ -7,6 +7,12 @@ import { AnyLLM } from "../src/index.js";
 import type { ProviderCapabilities } from "../src/index.js";
 
 const knownProviderGaps = [] as const;
+// These post-baseline providers are individually ported in the catch-up ledger.
+// Keep the old source manifest honest until every pending upstream commit is resolved.
+const catchupProviders = {
+  sarvam: ["completion", "listModels", "messages", "reasoning", "streaming"],
+  verda: ["completion", "listModels", "messages", "reasoning", "responses", "streaming", "vision"],
+} as const satisfies Record<string, readonly (keyof ProviderCapabilities)[]>;
 
 const knownOperationGaps = [] as const;
 
@@ -26,7 +32,7 @@ describe("Python source parity contract", () => {
     );
 
     expect(missing).toEqual(knownProviderGaps);
-    expect(unexpected).toEqual([]);
+    expect(unexpected.toSorted()).toEqual(Object.keys(catchupProviders).toSorted());
   });
 
   it("tracks the exact stateless-operation gap", () => {
@@ -76,17 +82,20 @@ describe("Python source parity contract", () => {
           : [],
       );
       const expected = sourceProviders.filter((provider) => !gaps.has(provider));
+      const incremental = Object.entries(catchupProviders)
+        .filter(([, caps]) => caps.some((key) => key === capability))
+        .map(([name]) => name);
       const actual = metadata
         .filter((provider) => provider.capabilities[capability])
         .map((provider) => provider.name)
         .toSorted();
 
-      expect(actual, capability).toEqual(expected.toSorted());
+      expect(actual, capability).toEqual([...expected, ...incremental].toSorted());
     }
   });
 
   it("matches Python provider tiers", () => {
-    const verified = new Set(sourceParity.verifiedProviders);
+    const verified = new Set([...sourceParity.verifiedProviders, "verda"]);
     for (const metadata of AnyLLM.getAllProviderMetadata()) {
       expect(metadata.tier, metadata.name).toBe(
         verified.has(metadata.name) ? "verified" : "community",

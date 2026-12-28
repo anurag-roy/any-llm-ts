@@ -25,6 +25,7 @@ import { TogetherProvider } from "./together.js";
 import { TinfoilProvider } from "./tinfoil.js";
 import { MetaProvider } from "./meta.js";
 import { OtariProvider } from "./otari.js";
+import { SarvamProvider } from "./sarvam.js";
 import { SageMakerProvider } from "./sagemaker.js";
 import { VertexAIProvider } from "./vertexai.js";
 import { VertexAIAnthropicProvider } from "./vertexaianthropic.js";
@@ -417,6 +418,15 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     name: "tokenhub",
   },
   {
+    apiBase: "https://inference.verda.com/v1",
+    capabilities: capabilities({ reasoning: true, responses: true, vision: true }),
+    documentationUrl: "https://docs.verda.com/inference/",
+    envApiBase: "VERDA_API_BASE",
+    envApiKey: "VERDA_API_KEY",
+    name: "verda",
+    supportsCompletionN: false,
+  },
+  {
     apiBase: "http://localhost:8000/v1",
     capabilities: capabilities({
       embedding: true,
@@ -488,6 +498,21 @@ function addBuiltIn(name: string, registration: BuiltInProviderRegistration): vo
     ),
   });
 }
+
+addBuiltIn("sarvam", {
+  adapterFamily: "openai",
+  create: (options) => new SarvamProvider(options),
+  metadata: {
+    apiBase: "https://api.sarvam.ai",
+    capabilities: capabilities({ reasoning: true }),
+    documentationUrl: "https://docs.sarvam.ai/",
+    envApiBase: "SARVAM_API_BASE",
+    envApiKey: "SARVAM_API_KEY",
+    name: "sarvam",
+    requiresApiKey: true,
+    supportsCompletionN: false,
+  },
+});
 
 addBuiltIn("openai", {
   adapterFamily: "openai",

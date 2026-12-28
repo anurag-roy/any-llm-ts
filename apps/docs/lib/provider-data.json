@@ -2839,6 +2839,68 @@
     "tier": "verified"
   },
   {
+    "apiBase": "https://api.sarvam.ai",
+    "capabilities": {
+      "audioSpeech": false,
+      "audioTranscription": false,
+      "batch": false,
+      "completion": true,
+      "embedding": false,
+      "files": false,
+      "imageEdit": false,
+      "imageGeneration": false,
+      "listModels": true,
+      "messages": true,
+      "moderation": false,
+      "pdfInput": false,
+      "reasoning": true,
+      "rerank": false,
+      "responses": false,
+      "streaming": true,
+      "videoGeneration": false,
+      "vision": false
+    },
+    "documentationUrl": "https://docs.sarvam.ai/",
+    "envApiBase": "SARVAM_API_BASE",
+    "envApiKey": "SARVAM_API_KEY",
+    "name": "sarvam",
+    "requiresApiKey": true,
+    "supportsCompletionN": false,
+    "configuration": {
+      "reason": "provider_specific_contract_pending",
+      "status": "unavailable"
+    },
+    "displayName": "Sarvam",
+    "fileOperations": [],
+    "gateway": {
+      "completion": {
+        "abortSignal": "supported",
+        "dispatchEvidence": "provider_sdk",
+        "normalizedOutput": {
+          "safeErrors": true,
+          "streaming": true,
+          "text": true,
+          "tools": true,
+          "usage": true
+        },
+        "providerOptions": "normalized_fields_win",
+        "retryControl": "per_operation"
+      },
+      "version": 1
+    },
+    "id": "sarvam",
+    "messagesNative": false,
+    "promptCacheKeySupport": "unsupported",
+    "provenance": {
+      "adapterId": "any-llm-ts/openai",
+      "adapterVersion": "1",
+      "libraryName": "any-llm-ts",
+      "libraryVersion": "0.9.0"
+    },
+    "supportsCompletionResponseFormat": true,
+    "tier": "community"
+  },
+  {
     "capabilities": {
       "audioSpeech": false,
       "audioTranscription": false,
@@ -3084,6 +3146,68 @@
       "libraryVersion": "0.9.0"
     },
     "tier": "community"
+  },
+  {
+    "capabilities": {
+      "audioSpeech": false,
+      "audioTranscription": false,
+      "batch": false,
+      "completion": true,
+      "embedding": false,
+      "files": false,
+      "imageEdit": false,
+      "imageGeneration": false,
+      "listModels": true,
+      "messages": true,
+      "moderation": false,
+      "pdfInput": false,
+      "reasoning": true,
+      "rerank": false,
+      "responses": true,
+      "streaming": true,
+      "videoGeneration": false,
+      "vision": true
+    },
+    "documentationUrl": "https://docs.verda.com/inference/",
+    "name": "verda",
+    "requiresApiKey": true,
+    "apiBase": "https://inference.verda.com/v1",
+    "envApiBase": "VERDA_API_BASE",
+    "envApiKey": "VERDA_API_KEY",
+    "supportsCompletionN": false,
+    "supportsCompletionResponseFormat": true,
+    "configuration": {
+      "reason": "provider_specific_contract_pending",
+      "status": "unavailable"
+    },
+    "displayName": "Verda",
+    "fileOperations": [],
+    "gateway": {
+      "completion": {
+        "abortSignal": "supported",
+        "dispatchEvidence": "provider_sdk",
+        "normalizedOutput": {
+          "safeErrors": true,
+          "streaming": true,
+          "text": true,
+          "tools": true,
+          "usage": true
+        },
+        "providerOptions": "normalized_fields_win",
+        "retryControl": "per_operation"
+      },
+      "version": 1
+    },
+    "id": "verda",
+    "messagesNative": false,
+    "promptCacheKeySupport": "unsupported",
+    "provenance": {
+      "adapterId": "any-llm-ts/openai",
+      "adapterVersion": "1",
+      "libraryName": "any-llm-ts",
+      "libraryVersion": "0.9.0"
+    },
+    "tier": "verified"
   },
   {
     "capabilities": {

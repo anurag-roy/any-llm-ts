@@ -46,7 +46,7 @@ Composition keeps the public client stable even when a provider adapter has a co
 
 ## Current scope
 
-The port now tracks the Python source at commit `36e436aefc5b801c42d950207266a23df31523da` with:
+The last fully resolved source baseline is commit `36e436aefc5b801c42d950207266a23df31523da` with:
 
 - the same 56 registered provider names and the same stateless operation set
   (`typesafe` is omitted: Python-only SDK and a `decide` API, not chat completions);
@@ -96,6 +96,13 @@ usage event cannot reopen a finished choice. Anthropic-family native streams sim
 `message_stop` upon natural exhaustion. Error payloads arriving as OpenAI-compatible stream
 events are mapped to provider errors rather than empty chunks. These checks do not prove a
 live provider's transport behavior.
+
+The third catch-up batch adds Sarvam and Verda (58 registered providers including these
+post-baseline additions). Sarvam uses the existing OpenAI-compatible SDK wire format for its
+versioned REST API, with subscription-key authentication and origin-bound requests, not a Python
+SDK dependency. Verda is a registry-defined compatible provider. The parity test overlays
+these two individually reviewed changes on the unchanged baseline; neither adapter has been
+verified against a live provider by this run.
 
 ## Adding the next native adapter
 
