@@ -1,0 +1,938 @@
+{
+  "upstreamBase": "36e436aefc5b801c42d950207266a23df31523da",
+  "inventoryThrough": "7e63caa6b5cb0009c7732e937a62874e58e627b7",
+  "semantics": "Inventory of first-parent commits on upstream main; pending means not dispositioned. Keep parity/python-source.json source.commit at the last fully resolved baseline until all pending entries are assessed and relevant changes are implemented and tested. Continue unresolved entries even when upstream main does not move. Never treat inventoryThrough as a parity claim.",
+  "entries": [
+    {
+      "sha": "bb4b844bdd44188b8d0666d5869af1e1114af03b",
+      "subject": "fix(huggingface): forward reasoning_effort through extra_body (#1667)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "JS SDK spreads request arguments at the transport boundary; preserve explicit effort at top level, drop auto/none, preserve other fields. Python extra_body is not needed."
+    },
+    {
+      "sha": "9b1a00986a7eab4379ad2d1b62000e300b6ff589",
+      "subject": "fix(azure): keep parallel streamed tool calls apart (#1601)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Stream-local, choice-local indexer preserves explicit indexes and keeps separate call IDs apart."
+    },
+    {
+      "sha": "63f93457982150ce82416d41978e9377203e6aa4",
+      "subject": "fix(cohere): send stop, top_p and max_completion_tokens under Cohere's names (#1614)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "TS Cohere uses the OpenAI compatibility /v1 endpoint, not native Cohere v2 chat. Native Python keyword renames would be incorrect."
+    },
+    {
+      "sha": "4a1e6dc66f61de23c6b01097f144d6fc9399f093",
+      "subject": "fix(groq): respect configured base URL for responses (#1624)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "TS Groq uses one OpenAI SDK client configured from apiBase or GROQ_BASE_URL for both completions and responses; no second client hardcodes public URL. TS expects compatible endpoint URLs."
+    },
+    {
+      "sha": "a74f760a77d75a12c3151b462f87b3fd5cb17b95",
+      "subject": "fix(sagemaker): keep tool_calls in streamed OpenAI-compatible chunks (#1625)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "SageMaker tool-call fragments, wire ID/time and terminal tool_calls now preserved."
+    },
+    {
+      "sha": "e67aaa237a17595ca7be2dc340f5270b5cc614c4",
+      "subject": "fix(exceptions): read Gemini's retryDelay into RateLimitError.retry_after (#1622)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Google JS ApiError stores the JSON body in message, so typed RetryInfo is read there after header hints."
+    },
+    {
+      "sha": "d4d63755bd0e68f34bfe13e24013dcb4ff4da723",
+      "subject": "feat(gemini): report how much of a cache hit was audio (#1649)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Gemini cached audio tokens and cache-write subtraction/clamp exposed in prompt-token details."
+    },
+    {
+      "sha": "95ab3d0e3ccc76f45c4ba0063347380648ac1f6d",
+      "subject": "fix(ollama): detect incomplete chat streams (#1661)",
+      "status": "already-covered",
+      "priority": "stream-correctness",
+      "note": "Ollama uses the shared OpenAI-compatible stream path, including batch 2 per-choice EOF terminal validation."
+    },
+    {
+      "sha": "4a7ac740e1023b679529667ecbc7a7743a719bac",
+      "subject": "fix(sagemaker): keep system messages in messages (#1630)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "SageMaker keeps system messages in the messages list for OpenAI-shaped inference endpoints."
+    },
+    {
+      "sha": "8713d0c266170dff220a2bce970eaa90928a606c",
+      "subject": "refactor(base): give completion and embedding converters non-abstract defaults (#1486) (#1650)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python abstract converter framework differs from the TypeScript adapter composition; no Python converter abstract methods in BaseProvider."
+    },
+    {
+      "sha": "4cb3657741cc10a973174bfce520705e665faf0d",
+      "subject": "fix(groq): allow supported structured output streaming (#1631)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Groq registry no longer rejects structured streaming unconditionally; injected SDK fetch tests assert request response_format and terminal result."
+    },
+    {
+      "sha": "a0c24dda8207a7e40508c16d49c4fd70c97138c2",
+      "subject": "fix(openai): raise when a chat completion stream ends before finish_reason (#1666)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "OpenAI-compatible streams track observed choice indexes and fail naturally exhausted unfinished choices; finish-only chunks with no delta are retained."
+    },
+    {
+      "sha": "285630138f9af2a80383d771fd408ec0ad9f58fb",
+      "subject": "fix(huggingface): keep each streamed choice's own index (#1668)",
+      "status": "already-covered",
+      "priority": "stream-correctness",
+      "note": "HF already preserves choice.index via OpenAI normalizer; batch 4 test exercises index 2 on multiple chunks."
+    },
+    {
+      "sha": "d256472da6f4b1ec277f01299bd98fbd93ca36c5",
+      "subject": "fix(watsonx): keep image content parts when response_format is set (#1670)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Watsonx inlineStructuredOutput preserves the original image parts array and prepends a text instruction rather than flattening it."
+    },
+    {
+      "sha": "d9f36483cbb86915ff371b49bba508899ca5052b",
+      "subject": "fix(inception): warn that the Mercury API is winding down (#1652)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Registry provider creation warns about Mercury API wind-down on December 28; no warning during metadata enumeration."
+    },
+    {
+      "sha": "8ffffdf5e459ba2556754984fb2c236e57779675",
+      "subject": "fix(together): keep the case of a video resolution tier (#1648)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Together video resolution tier retains caller uppercase P and equivalent spellings."
+    },
+    {
+      "sha": "85afbffa010c3050617457db8a698bb758fcf97f",
+      "subject": "feat(sarvam): add Sarvam AI provider using the sarvamai SDK (#1676)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Sarvam v2 adapter reuses OpenAI wire JSON/SSE with subscription-key and origin-bound fetch, explicit token/stream/extra-content handling, compatible model listing and reasoning. No Python SDK dependency or live test."
+    },
+    {
+      "sha": "bfe595c811b1a70a4f1af11dd4e147ae27e6b898",
+      "subject": "fix(anthropic): raise ProviderError when a stream ends before message_stop (#1675)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Native Anthropic completion and Messages, including DeepSeek native Messages, require message_stop upon natural exhaustion, preserve received output, and close on cancellation (including before iteration)."
+    },
+    {
+      "sha": "02ba40d675e8ec18c8d6d230347d6964914c9950",
+      "subject": "fix(sagemaker): honor max_completion_tokens (#1674)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "SageMaker honors maxCompletionTokens before maxTokens."
+    },
+    {
+      "sha": "3efeebcf6aff5678cb9011ebf8c1a3d16d6ddbe4",
+      "subject": "fix(openai): extract unclosed think tags in non-streaming reasoning (#1672)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Completed-message XML extraction now treats an unclosed opener after the last closer as reasoning, retains mismatched literal tags; stream parser is unchanged."
+    },
+    {
+      "sha": "50495057045ede1edd4c4dcd939f93d21e1842f3",
+      "subject": "fix(gemini): detect incomplete completion streams (#1673)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Gemini checks native terminal reasons (including otherwise unmapped reason) rather than normalized OpenAI finishReason. Tracks started candidate indices, accepts prompt blocking; rejects incomplete EOF."
+    },
+    {
+      "sha": "b07973b8a53197d1add4f8a5754f0b5b79c0b19c",
+      "subject": "fix(utils): add hooks that drop key headers on cross-origin redirects",
+      "status": "ported",
+      "priority": "security",
+      "note": "TS origin-bound Fetch follows same-origin redirects with a bounded hop count, but blocks cross-origin redirects entirely rather than forwarding credential-bearing requests; deliberately conservative transport policy."
+    },
+    {
+      "sha": "385acf8b4866b5580261d0d5001781ae066d0a02",
+      "subject": "fix(anthropic): do not send the api key to a redirect target",
+      "status": "ported",
+      "priority": "security",
+      "note": "Wired origin-bound Fetch into library-created Anthropic, Foundry and DeepSeek native Messages SDKs. Custom injected SDK/transport remains caller-controlled. Actual SDK fake fetch verifies initial credential stays on origin."
+    },
+    {
+      "sha": "59c6ac5d808b5be3d986c66460ffcdc2bbbeb65e",
+      "subject": "fix(gemini): do not send the api key to a redirect target",
+      "status": "ported",
+      "priority": "security",
+      "note": "Updated same-major @google/genai minimum to 2.23.0 (first published 2.x with documented HttpOptions.fetch; same dependencies/Node floor). Library-created Gemini and Vertex clients wrap caller/default fetch with origin-bound redirects; actual SDK mocked requests reject cross-origin Location and preserve same-origin/custom transport. Explicit Interactions RequestInit redirect:error; direct Files/Video bytes validate origin, reject redirects. Injected SDK instances are caller-owned."
+    },
+    {
+      "sha": "de087b2290b9f0585daf482a24b6bf1a138a9b16",
+      "subject": "fix(azure): do not send the api key to a redirect target",
+      "status": "ported",
+      "priority": "security",
+      "note": "Installed Azure SDK already blocks cross-origin redirects by default. Explicitly keep allowCrossOriginRedirects false for library-created pipeline, including caller option override; actual SDK fake HTTP client verifies no second-origin request. Custom pipelines remain caller-controlled."
+    },
+    {
+      "sha": "2a87e9f68f712bda5dfdb7d7e1e9e2c050140379",
+      "subject": "test(anthropic): accept both key headers in the redirect test",
+      "status": "ported",
+      "priority": "security",
+      "note": "SDK redirect test recognizes either x-api-key or api-key, including Foundry."
+    },
+    {
+      "sha": "86b9a1a8f26551277c2b3e6e0377f8742a2e1287",
+      "subject": "fix(openai): keep a finished stream choice finished (#1699)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Finished choice stays finished when a trailing usage chunk repeats it without finish_reason."
+    },
+    {
+      "sha": "4010e4a5b14548676a50d05b96c534ac88475977",
+      "subject": "feat(messages): carry Claude Code auto-mode safeguards (#1704)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Typed native Anthropic safeguards request and verdicts on non-stream response / final delta; actual injected SDK fetch regression. Unsupported Bedrock/DeepSeek and generic bridges explicitly refuse rather than silently downgrade safety; Meta refuses. No live safeguard evaluation."
+    },
+    {
+      "sha": "979d0755e519247bc8962a9867eaaad41469cf97",
+      "subject": "feat(tinfoil): name the model and output limit in headers a proxy can read (#1705)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Tinfoil public secure.fetch transport labels printable model and minimum positive output limit, preserves caller headers, uses request-local AsyncLocalStorage for discarded max_tokens. Installed JS EHBP seals body only, headers are plaintext and transport origin-bound. Exposes verificationDocument() from public SecureClient API without eager verification."
+    },
+    {
+      "sha": "da68ea7d684d78411ae9825a230e2226ea8e14e7",
+      "subject": "fix(bedrock): send cache breakpoints to Converse as cachePoint blocks (#1706)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Converse maps ephemeral chat/user/tool/system/assistant/part cache marks for Claude, Nova and Ergo. Enforces latest four checkpoints and Claude TTL ordering, preserving other models unchanged."
+    },
+    {
+      "sha": "686c72856fb9a1e49fc32405e50833c870490985",
+      "subject": "fix: integration test drift across providers (#1707)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "DeepSeek forced tool choice guard remains, corrects rationale (accepted but not enforced). Other changes are upstream Python integration test fixture drift."
+    },
+    {
+      "sha": "99eb893fe33d8f94739411063059130198a02afa",
+      "subject": "docs: fix the README license link (#1694)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "The TypeScript README already references ./LICENSE, which exists."
+    },
+    {
+      "sha": "8bf30629b66b78d2bf17d37c5f4e7f6e3f65f839",
+      "subject": "fix: raise when a HuggingFace, Together or watsonx stream ends before finish_reason (#1708)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Watsonx now validates finished choices after normalized native stream; HF and Together covered by batch 2."
+    },
+    {
+      "sha": "031412accd16564a8e3f954afae6ce7e8d9dab80",
+      "subject": "feat(openai-compatible): let a custom endpoint ignore the environment key (#1682)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Added opt-out for explicitly configured envApiKey; explicit apiKey still wins; injected-fetch test verifies shared key not sent."
+    },
+    {
+      "sha": "6933f6a57b81bc134bc1c4bf6a0660c4c55d7527",
+      "subject": "fix(bedrock): send reasoning_effort to Amazon Ergo as reasoning.effort (#1710)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Ergo maps supported reasoning levels to nested reasoning.effort, allows independent tools."
+    },
+    {
+      "sha": "edc4172f0dce9e43618a3058c08c491db282ea82",
+      "subject": "fix(cohere): split embedding inputs into batches of 96 (#1695)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Cohere OpenAI compatibility embedding adapter splits text-only lists at 96; preserves batching:false escape and does not repeat separate media/source inputs. Sequential requests bound work and maintain order."
+    },
+    {
+      "sha": "0d7af4c8029fa7517ea0812fbc2d057d89edd03f",
+      "subject": "feat(bedrock): carry response_format for Amazon Ergo as outputConfig (#1711)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Ergo uses Converse outputConfig JSON-schema native field, recursively closes object schemas on a copy, rejects open maps, preserves caller tools and reports model-specific support."
+    },
+    {
+      "sha": "177059dea48f28adc2a7bc686e8844fbdb5ffea5",
+      "subject": "fix(bedrock): ask Ergo for a reasoning summary beside an effort (#1715)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Ergo defaults reasoning.summary to auto while preserving caller summary and other nested fields; typed reasoningEffort controls effort."
+    },
+    {
+      "sha": "5e0baa90d8d2889b5d87c6d5b296f78c65aa0fd1",
+      "subject": "fix(bedrock): send assistant content given as text parts instead of crashing (#1714)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Bedrock converts assistant text/refusal parts and top-level refusal, rejects invalid/unsupported parts rather than silently dropping; excludes empty strings."
+    },
+    {
+      "sha": "6a3e829afd61c80328235e4cfcb2bf5db84ccf85",
+      "subject": "fix(mistral): keep streamed tool argument fragments that carry no id or name (#1716)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "OpenAI-wire Mistral adapter retains argument-only fragments by index and omits empty IDs/names. Mock stream regression covers complete assembly metadata."
+    },
+    {
+      "sha": "5263dcd59e4572db94f78821c1cd309813137148",
+      "subject": "fix(messages): sign the thinking blocks the bridge makes from other providers' reasoning (#1718)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Synthetic bridged-thinking marker in completion and Responses bridge; streaming signature delta before thinking block closes, strip marker at public dispatch and native adapter conversion without mutating input; preserve real signatures."
+    },
+    {
+      "sha": "77117814d60c109e2715de9706837636fe223c60",
+      "subject": "fix(ollama): pass keep_alive as a request field instead of an option (#1713)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "The Python native Ollama client put keep_alive into its nested options parameter. TS uses OpenAI compatibility, not native chat options; providerOptions already pass as top-level fields. This does not claim the compatible endpoint supports the native keep_alive extension."
+    },
+    {
+      "sha": "5a08bc34d430a763542a4539fd1364619d2cafb3",
+      "subject": "fix: raise when an Azure, Bedrock, Liner, otari or Sarvam stream ends before finish_reason (#1712)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Bedrock Converse, Liner and Otari now use the shared per-choice EOF finish guard; Azure and Sarvam already covered in previous batches. Regression tests reject a partial stream."
+    },
+    {
+      "sha": "3ba48ed92be80fa9a2b64f95c404b94f98a82d14",
+      "subject": "feat(provider): add Verda as a registry provider (#1721)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Verda registry row, verified upstream tier, reasoning/vision/Responses capability, one-choice limit and env defaults; actual OpenAI SDK mock request."
+    },
+    {
+      "sha": "dcb0cee30810518c51e893b00549159b28d85dd5",
+      "subject": "fix(zai): switch CI reasoning model to glm-5.3-flash (#1726)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python CI model selection only; no corresponding ZAI reasoning integration matrix or model default in TypeScript."
+    },
+    {
+      "sha": "d7306a31057ee8b278cae4619df236c5de2eadf8",
+      "subject": "fix(groq): default speech response_format to wav (#1728)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Groq defaults to wav only if omitted, preserving explicit format; tested on SDK request."
+    },
+    {
+      "sha": "1b00d3997214c1c1c724356072c1d3c62314cba7",
+      "subject": "fix(streaming): raise the provider's error when a stream chunk is an error payload (#1741)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "OpenAI-compatible normalizeChunk classifies nested/flat error events via unified exceptions instead of silently producing empty completion chunks."
+    },
+    {
+      "sha": "e06e4009db65d3173f84c6d4ec5d5cc13e9757ca",
+      "subject": "fix(exceptions): read status and code off botocore errors (#1742)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "AWS JS SDK Bedrock/SageMaker exceptions map $metadata.httpStatusCode and modeled name; bare streaming ThrottlingException maps to rate limit."
+    },
+    {
+      "sha": "668d44792959cd0854a285aae9d1bb75ef10a391",
+      "subject": "fix(cerebras): pass api_base to the client (#1743)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Cerebras is an OpenAI-compatible registry provider; configured apiBase is already used to construct the shared client."
+    },
+    {
+      "sha": "a45c9d6a94216370669936a78c55e0c8f7b97c5c",
+      "subject": "fix(bedrock): build timeout client off the event loop in _amessages (#1740)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python thread offloading for timeout-client construction; no Python event-loop/thread client construction in JS."
+    },
+    {
+      "sha": "e2c492a88d1a31c732e9b09cd013c98550c8057f",
+      "subject": "fix(fireworks): skip reasoning extraction on refusal response items (#1738)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python Fireworks Responses converter assumed refusal content had text. TS directly returns SDK Responses object and does not invoke that extraction path; no analogous crash. This does not claim native reasoning-tag extraction on Fireworks Responses."
+    },
+    {
+      "sha": "30890724db5910bc355adeb001a27776df84ffcc",
+      "subject": "fix(ollama): reuse one id for every chunk of a stream (#1734)",
+      "status": "not-applicable",
+      "priority": "stream-correctness",
+      "note": "The issue was the Python native Ollama converter generating a new ID per chunk. TS uses Ollama OpenAI-compatible stream IDs from the wire; it does not generate a fresh ID in the converter."
+    },
+    {
+      "sha": "574ab62d0c777a23c19cac49ce322601afad3279",
+      "subject": "fix(bedrock,sagemaker): return base64 embeddings when asked (#1730)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Bedrock and SageMaker now use common base64 float32 encoding helper and remove encoding_format from native request. Regression verifies exact bytes and absent wire parameter."
+    },
+    {
+      "sha": "bd3c059395f0ba1a986eeef7136b509ed35cefc3",
+      "subject": "fix(minimax): report image input support for completions (#1725)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Enabled MiniMax image-input metadata and overlay in unchanged upstream baseline parity test."
+    },
+    {
+      "sha": "b294d2c4ca32f18bf6ce063c3701f937305b3f57",
+      "subject": "fix(bedrock): raise when a Pegasus stream ends before its finish reason (#1723)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Pegasus normalized stream now uses the shared per-choice EOF guard; new synthetic partial event regression tests."
+    },
+    {
+      "sha": "fffcd5665cbdeb154dce551fe20da37ee9141a1c",
+      "subject": "fix: huggingface and watsonx streamed chunks now share one id per stream (#1745)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "HF preserves first nonempty wire ID or synthetic fallback; Watsonx generates one completion ID per normalized stream. Tests assert stable IDs."
+    },
+    {
+      "sha": "1c5b500286010ef3fd22f114cb38f5f2d2b69b80",
+      "subject": "fix(huggingface): stop splitting one streamed tool call into several (#1729)",
+      "status": "already-covered",
+      "priority": "stream-correctness",
+      "note": "Hugging Face uses OpenAI-wire delta normalization without synthesized fragment IDs; mock two-part call verifies continuation contains only index and arguments."
+    },
+    {
+      "sha": "cdd0ebec5ab6ae7989292f91e323a23f8dc5ad67",
+      "subject": "fix(sagemaker): request streaming and parse the streamed lines (#1693)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "SageMaker sends stream and stream_options, incrementally decodes UTF-8, accepts JSON/SSE records including split/multiple payloads, bounds record size and ignores non-object/malformed records."
+    },
+    {
+      "sha": "cada5d3fba9594be5e25d997c3be4a56bd850f15",
+      "subject": "fix(tinfoil): verify the enclave on first use, and list models without verifying one (#1727)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Attested client factory and SDK import deferred to first enclave request; concurrent dynamic import shared. Public /v1/models catalog uses separate origin-bound HTTPS OpenAI client, configurable API/base/enclave; no secure client or verification call. Other requests continue through attested fetch."
+    },
+    {
+      "sha": "7ed76cec365b9056d4515e64dc7a7a2d49257567",
+      "subject": "pre-commit autoupdate (#1701)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python pre-commit hook updates do not apply to TypeScript npm/Oxfmt/Oxlint configuration."
+    },
+    {
+      "sha": "e4b685d37bef8cf5f3bb38fe3f9f782745acada3",
+      "subject": "build(deps): bump peter-evans/create-pull-request from 8.1.1 to 8.1.3 (#1702)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python pre-commit-update workflow dependency bump; TS only has ci.yml and release.yml, neither uses that workflow."
+    },
+    {
+      "sha": "472cccb9711324d42f351e4444746486a2fed2bf",
+      "subject": "build(deps-dev): bump pre-commit-uv from 4.4.1 to 4.4.3 (#1703)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python pre-commit-uv dependency, not present in TS."
+    },
+    {
+      "sha": "2c540ab44156f39da821ef2ad8225699a2986022",
+      "subject": "docs: use claude-sonnet-4-6 in the Anthropic examples (#1688)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "README and hosted quickstart examples use claude-sonnet-4-6."
+    },
+    {
+      "sha": "bd01fa79b577e911cc5fcab365f8973d3826fb84",
+      "subject": "test(anthropic): cover incomplete synchronous messages streams (#1687)",
+      "status": "not-applicable",
+      "priority": "stream-correctness",
+      "note": "Python synchronous Messages stream tests do not have a TS synchronous API; newly added async regression covers both completion and Messages."
+    },
+    {
+      "sha": "f30533b201e8b860d5212a1c85426fe74de04dce",
+      "subject": "refactor(tests): group provider models and client settings (#1709)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python pytest provider_config and integration fixtures refactor; TS Vitest harness does not share these fixtures."
+    },
+    {
+      "sha": "4c4b8dbadb4f7061b2483fc579528b114b192a81",
+      "subject": "fix(ollama): preserve explicitly reported zero counts in streaming usage (#1685)",
+      "status": "already-covered",
+      "priority": "stream-correctness",
+      "note": "Ollama uses its OpenAI compatibility endpoint, whose normalizeUsage checks numeric presence rather than truthiness; explicit zero counts are valid. Native Ollama field names are not used."
+    },
+    {
+      "sha": "945d2be372cd1a59d8ab0f94c7991e32181d1437",
+      "subject": "fix(messages): give a new tool call on a reused index its own block (#1692)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Track tool index owner ID and open new block for a different named call reusing index; close replaced block and preserve repeated fragments."
+    },
+    {
+      "sha": "27716e0ca8d5dfdd2a434c2d2426209e312d1e6b",
+      "subject": "fix(bedrock): read async Converse stream events off the event loop (#1677)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "AWS Smithy already native asynchronous; request-scoped AbortController for Converse streams closes HTTP on pre-first and in-flight reads, plus idempotent iterator ownership; no boto3 thread workarounds, no shared client destruction on stream cancel. Mock in-flight and pre-read tests."
+    },
+    {
+      "sha": "ac79d8641e615f6d59df658956556d2f63b24053",
+      "subject": "fix(bedrock): make Amazon Ergo accept Claude Code's cache marks and stop sequences (#1746)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Ergo only retains message checkpoints following user text, excludes assistant/tool result checkpoints; local stop sequence handling buffers cross-chunk prefixes and drains usage after a match, non-stream truncates equivalent content."
+    },
+    {
+      "sha": "0f87818c941e4f266955e10fb7b57de72c16170e",
+      "subject": "fix(messages): convert document blocks in user content (#1679)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "User document parts now converted like tool-result documents, PDF data and URL filename included; Responses inline file retains filename; tests cover."
+    },
+    {
+      "sha": "a8075319577a8c9423b9b7587166f7b7235a6b39",
+      "subject": "fix(messages): render search_result blocks in user content as text (#1684)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "User search_result blocks render title, source and text into standard text content."
+    },
+    {
+      "sha": "243660f170b73e14f957e01e07a369f07f474e7f",
+      "subject": "fix(gemini): accept assistant content given as text parts (#1689)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Gemini assistant text/refusal part lists (without tool calls) are joined into model text, preserving refusal; regression exercises wire conversion."
+    },
+    {
+      "sha": "d93a4068f5bfe0cd1686f8d35356bb4bab5c4541",
+      "subject": "feat: add aclose() and async context manager support to providers (#1683)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Idiomatic close() and Symbol.asyncDispose on BaseProvider and AnyLLM; owned resource cleanup deduplicates, attempts all and propagates first error. AWS Bedrock/control/runtime/S3 and SageMaker library-created SDKs expose destroy(), injected clients remain caller-owned. OpenAI/Anthropic/Google/Mistral/HF/Azure/Tinfoil/etc JS SDKs have no public provider-wide closure; no private methods called."
+    },
+    {
+      "sha": "ee7f7768d79a7fdec4f9bb5eb1c5abe9b7b14881",
+      "subject": "fix: raise when a Groq, Mistral or Cerebras stream ends before finish_reason (#1680)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Groq, Mistral and Cerebras use shared OpenAI-compatible TS completion path, which guards unfinished choices without inventing a choice in usage-only chunks."
+    },
+    {
+      "sha": "72ae781aa39701812468543579cb7acaac6ff93a",
+      "subject": "fix(cohere): require message-end for completion streams (#1681)",
+      "status": "already-covered",
+      "priority": "stream-correctness",
+      "note": "Cohere chat uses compatibility/v1 rather than native message-end events. Shared requireFinishedChoices guard rejects unfinished OpenAI-style streams; native event requirement is inapplicable."
+    },
+    {
+      "sha": "d8ea01d341ceac82c0f573f51ace491cd36eb4c8",
+      "subject": "feat(embedding): accept image, audio and video content parts in embedding inputs (Gemini) (#1722)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "EmbeddingParams accepts one nested list of text/image/audio/file/video parts per vector, retains existing token-ID inputs for compatible providers. Native Gemini metadata advertises media modalities; validates parts, preserves batch grouping and rejects unsupported adapters. Installed JS SDK wire code groups Content correctly and Vertex predict remains text-only."
+    },
+    {
+      "sha": "bdacd74f644892b446261f6def64fb7b3fbb9931",
+      "subject": "fix(bedrock): send reasoning_effort to Amazon Nova 2 Lite (#1753)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Nova 2 Lite maps low/medium/high to reasoningConfig with maxReasoningEffort; high omits incompatible maxTokens/temperature/topP and permits tool choice."
+    },
+    {
+      "sha": "d4deb1a8128627cc70d87d8c0173326475d26cf1",
+      "subject": "fix(gemini): list every page of models (#1751)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Installed Google JS SDK async iterator can emit undefined on empty page with continuation; explicit page traversal via page/hasNextPage/nextPage avoids that; empty intermediate page regression."
+    },
+    {
+      "sha": "d306bfcfe42fbfddd3fb45a41866644c9d79139a",
+      "subject": "fix(bedrock): send reasoning_effort to xAI Grok 4.6 and 4.7 (#1755)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Grok 4.6/4.7 map supported levels to nested reasoning.effort while retaining caller fields; test both families."
+    },
+    {
+      "sha": "91858afd2cd207152e948188685916312e21d8be",
+      "subject": "fix(cohere): pass api_base to the client (#1754)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Cohere uses its OpenAI-compatible endpoint and explicitly passes configured apiBase via the shared SDK."
+    },
+    {
+      "sha": "77133ab9eae1218bf99cdf2963f2393104d97694",
+      "subject": "fix(nebius): use the Token Factory endpoint and docs URL (#1750)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Nebius updates the public default URL and documentation URL to Token Factory."
+    },
+    {
+      "sha": "7d6341107d79c0fe8ce7c5e59a00fc636718eae8",
+      "subject": "fix(sambanova): honor encoding_format in embeddings (#1756)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "SambaNova uses raw compatible /embeddings to avoid OpenAI JS SDK injecting unsupported base64 option, applies shared float32 local encoding and validates vectors; wire test."
+    },
+    {
+      "sha": "5d9a994f2859cea09a0fdaf7e1edc29b49bba7ba",
+      "subject": "fix(together): handle encoding_format in embeddings (#1757)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Together compatible /embeddings uses same raw local float encoding path to avoid provider encoding option; wire test."
+    },
+    {
+      "sha": "d20316c5626c7fcf36c80319ad2e1809a986c2c7",
+      "subject": "fix(gemini): report embedding token usage (#1752)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Uses SDK-exposed usageMetadata prompt count including zero, else sums embedding statistics, else countTokens same content/model with only HTTP options/abort signal. Installed JS SDK strips top-level embedding usage metadata on developer API; documented fallback as an additional request. Tests cover all branches and error mapping."
+    },
+    {
+      "sha": "43fa40cb19a1256ff3fd9f6d89d08a7e416495d5",
+      "subject": "fix(voyage): pass api_base to the client (#1759)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Voyage already forwarded configured apiBase; normalize trailing slashes at SDK boundary and verify actual fetch URL with custom path. Installed JS SDK joins paths safely."
+    },
+    {
+      "sha": "4e632b68d697ef04dd18b4c75166a9e5a042904e",
+      "subject": "tests(anthropic): accept the APIConnectionError that anthropic 2.17 raises for a dropped stream (#1761)",
+      "status": "not-applicable",
+      "priority": "stream-correctness",
+      "note": "Python anthropic SDK 2.17-specific test exception type; JS SDK and test fixtures differ."
+    },
+    {
+      "sha": "a53f993bb34ef0d598ca3d739781cfb1089385d9",
+      "subject": "fix(tools): use the type arguments of generic Pydantic models in tool schemas (#1760)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python Pydantic generic schema introspection; TS accepts explicit JSON tool schemas, not Python model annotations."
+    },
+    {
+      "sha": "fa1edb9c8d3933daa9df5e88f07732263a6c14cb",
+      "subject": "fix(tools): include dataclass InitVar inputs in tool schemas (#1777)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python dataclass InitVar introspection; TS accepts explicit JSON tool schemas."
+    },
+    {
+      "sha": "90b720c4c91871959e79950a359c9f8031fe8dc9",
+      "subject": "fix(vertexaianthropic): pass api_base to the client (#1776)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "VertexAnthropic SDK options already resolve and pass baseURL from apiBase or VERTEXAI_ANTHROPIC_API_BASE."
+    },
+    {
+      "sha": "d02c5ce73141a1c0e161da3c7ef326e821015f6b",
+      "subject": "fix(video): keep the polling budget over the request and the wait (#1785)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Polling budget covers both retrieval and interval with deadline race; Together and Gemini receive supported request AbortSignal, DeepInfra retrieves local job state, abortable wait; provider timeout errors retained and null waits indefinitely."
+    },
+    {
+      "sha": "9755bcb776eb8a59dcd57613144995b7a6fa7330",
+      "subject": "fix(xai): raise when a stream ends before its finish_reason (#1787)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "XAI uses OpenAI-compatible completion path; shared terminal guard is applied. Native Python xAI protobuf reason mapping is not applicable."
+    },
+    {
+      "sha": "4033f70daef65a806ee8b847a262b0e5f2a4b3d3",
+      "subject": "fix(sagemaker): read embeddings from Text Embeddings Inference endpoints (#1793)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "SageMaker accepts bare TEI list-of-vectors and numeric vector responses, keeps fallback word count on nonobject body; regression."
+    },
+    {
+      "sha": "5b6f3c262e70f535174abd585c12597ab2fd5093",
+      "subject": "fix(completion): preserve message reasoning when replaying ChatCompletionMessage to Anthropic and Mistral (#1783)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "TS Anthropic already replays reasoning with genuine stored signature; Mistral now folds normalized reasoning into native thinking content chunks, retaining signature if provided and removing standalone reasoning field."
+    },
+    {
+      "sha": "b44266b4dfbaaac2048fbc825655a985a2928072",
+      "subject": "fix(xai): send a single stop string as a list (#1778)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "xAI OpenAI-compatible request converts a stop string to a singleton array; SDK wire regression."
+    },
+    {
+      "sha": "409fe0b85be7b2f03ef68af0865c096b9152d539",
+      "subject": "fix(sagemaker): read streaming events off the event loop (#1786)",
+      "status": "not-applicable",
+      "priority": "stream-correctness",
+      "note": "Python offloading synchronous SageMaker stream iteration to an executor; TS uses the official AWS AsyncIterable with asynchronous iteration."
+    },
+    {
+      "sha": "d260b3bda8b222bb1449416d0fe4bba25515b0ff",
+      "subject": "fix(sagemaker): keep the usage-only stream chunk without choices (#1780)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "SageMaker usage-only choices=[] remains empty and preserves usage, including prompt/completion/total counts; regression verifies multi-record SSE."
+    },
+    {
+      "sha": "39ad1918be49c7a2786708fc485ddb13634951e5",
+      "subject": "fix(mistral): carry the provider-reported service tier on completions (#1779)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Mistral normalized completion and stream usage service_tier propagated only when string, including usage-only frames."
+    },
+    {
+      "sha": "f6807570946aa9bf40d4599de502e9c766f12be5",
+      "subject": "fix(tools): use the underlying type of NewType parameters (#1774)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python NewType introspection; TS accepts explicit JSON tool schemas."
+    },
+    {
+      "sha": "2524f8a157bbb70a9ea09769159032fd9b0cc1f7",
+      "subject": "fix(xai): pass api_base to the client as api_host (#1766)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Native xAI Python gRPC api_host format differs from TS OpenAI-compatible HTTP transport; TS already configures HTTP apiBase."
+    },
+    {
+      "sha": "c7baac48561ee321278c5ae046c6c06cfe443133",
+      "subject": "fix(anthropic): preserve server tool events (#1765)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Anthropic server tool blocks preserved in completion extraContent.anthropic.content_blocks, stream accumulates input until block stop without emitting fake client tool calls; raw server usage count included, tests cover."
+    },
+    {
+      "sha": "935d65ff9753e6d83d3108b9c97966006441d61b",
+      "subject": "fix(ollama): wrap a string stop in a list (#1768)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Ollama OpenAI-compatible request converts a stop string to a singleton array; SDK wire regression."
+    },
+    {
+      "sha": "5bd1ab3d5623a8bc57eca7ea58d48ba480bf7a16",
+      "subject": "fix(huggingface): map max_completion_tokens to max_tokens (#1767)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Hugging Face already translates max_completion_tokens to max_tokens; existing mocked test verifies request shape."
+    },
+    {
+      "sha": "8e778ecb9a874a8a0ea29a88c35613df47bbb9b0",
+      "subject": "fix(responses): skip commentary when parsing structured output (#1772)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Responses structured parsing reads each final-answer/phase-less output_text instead of aggregated output_text, preserving commentary unchanged; tests exercise invalid-JSON commentary."
+    },
+    {
+      "sha": "0c8fe6654dab39c536d9187000515746a28f9510",
+      "subject": "fix(mistral): send seed as random_seed (#1775)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Direct Mistral and Vertex Mistral requests send random_seed rather than seed; preserve zero."
+    },
+    {
+      "sha": "7c2476ec15ffcc97ed91071e6bb13a92b31d58e3",
+      "subject": "fix(lmstudio): honor encoding_format in embeddings (#1769)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "LM Studio uses raw compatible /embeddings and common local float32 base64 encoding, avoids SDK-injected encoding_format; wire test."
+    },
+    {
+      "sha": "80ff2629f668bbd83792b2ecca49f233ca1b100f",
+      "subject": "feat(gemini): return the web sources behind a grounded answer (#1764)",
+      "status": "ported",
+      "priority": "new-feature",
+      "note": "Maps Gemini candidate grounding web sources into existing idiomatic normalized citations fields (instead of introducing second annotation representation). Delta citations and per-choice accumulator preserve/deduplicate URLs; regression covers nonstream and stream."
+    },
+    {
+      "sha": "f7b31234262ba754f1e3ef593665d1a92a65e480",
+      "subject": "fix(tools): use root schemas for Pydantic RootModel parameters (#1773)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python Pydantic RootModel schema introspection; TS accepts explicit JSON tool schemas."
+    },
+    {
+      "sha": "7b730f409928eb3ad07c1a833f3d755a3d7dc387",
+      "subject": "tests: replace Together's retired gpt-oss-120b model (#1798)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Changes only Python credentialed provider test model configuration; TS mocked suite is independent of live retired model."
+    },
+    {
+      "sha": "cd8d77f517b5db4e73a0bc6cad47607395b32879",
+      "subject": "fix(openai): replace the retired gpt-5 test models (#1797)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Changes only Python credentialed test models; TS mocked suite is independent of live retired model."
+    },
+    {
+      "sha": "6f6bd10efb1f0eb30bb44dbabbfda99fddb484a5",
+      "subject": "fix(anthropic): preserve native tool declarations (#1801)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Anthropic non-function native tools preserved, OpenAI custom tools explicitly refused, server search usage count carried; native Messages declarations also retain provider-native type."
+    },
+    {
+      "sha": "c6d14560ca63db3709f8e682a7100f72afbd8fae",
+      "subject": "fix(openai): report a non-JSON 200 body as a provider error (#1804)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "OpenAI adapter checks non-stream completion object/choices and streaming response shape, reports ProviderError rather than generic parse/type errors; real SDK mock text/html 200 tested."
+    },
+    {
+      "sha": "3fd84967541c0075c1d1c594ccf7b79fc19cd2eb",
+      "subject": "fix(github): list models on the provider's own HTTP client (#1799)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "GitHub catalog already uses configured clientOptions.fetch transport; regression explicitly verifies catalog call through supplied transport."
+    },
+    {
+      "sha": "c2bc1db7b6683bde7833a10290212ac104b06034",
+      "subject": "fix(mistral): retry without temperature when reasoning controls sampling (#1824)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Retry Mistral chat only on pre-delivery HTTP 400 reasoning-controlled-temperature error with explicit nondefault temperature; no retry after stream begins or aborted signal."
+    },
+    {
+      "sha": "de418c458f0e2b51759c787a343b63f486955e67",
+      "subject": "Merge commit from fork",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Batch 3 Sarvam uses originBoundFetch, strips Bearer authorization, and refuses cross-origin redirect/replay; verified by injected-fetch tests."
+    },
+    {
+      "sha": "b751c772cf4ff643ef6e8f9ec7a9dd475465a0fe",
+      "subject": "test(cohere): keep the exception tests type-checking on cohere 7.4 (#1844)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python Cohere SDK 7.4 type-checking test change; TS uses OpenAI-compatible SDK."
+    },
+    {
+      "sha": "6c2dde594c3cb72b167aa70b90c7086016ba095a",
+      "subject": "fix(embedding): map errors in top-level async helper (#1806)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Top-level TS embedding() already creates AnyLLM and calls public .embedding(), not private adapter internals. Added injected HTTP 429 top-level regression."
+    },
+    {
+      "sha": "4f1287f697f57f7562a6282b9e6da216648a184e",
+      "subject": "fix(provider): normalize provider enum lookup (#1808)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "The registry already normalizes provider names with trim/lowercase; existing AnyLLM tests exercise this."
+    },
+    {
+      "sha": "2a365745df683cd28c62f0b4ea092a7cedde9760",
+      "subject": "fix(xai,together): map max_completion_tokens to max_tokens (#1815)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "xAI and Together translate maxCompletionTokens to max_tokens; SDK wire regressions."
+    },
+    {
+      "sha": "5a2f214883b2693272e08073d6cce1b3fa59a457",
+      "subject": "fix(messages): preserve max_tokens and refusal stop reasons on incomplete Responses tool turns (#1821)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Incomplete Responses tool turns now resolve max_tokens/content_filter refusal (nonstream and stream), preserve explicit refusal on incomplete turns while completed behavior unchanged."
+    },
+    {
+      "sha": "d6a460f284f7d679fc30087a73c5c8b3520d6abb",
+      "subject": "fix: keep cached and reasoning token details for HuggingFace, Azure, SageMaker and watsonx (#1823)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Shared usage details helper preserves provider details plus normalized cachedTokens and reasoningTokens, including zero, on HF, Azure, SageMaker and Watsonx. Adapter fixtures cover the details."
+    },
+    {
+      "sha": "1a72b93a648e0df9e4d95b5d01fea36de7796acc",
+      "subject": "fix(tools): exclude init=False dataclass fields from tool schemas (#1825)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python dataclass init=False introspection; TS accepts explicit JSON tool schemas."
+    },
+    {
+      "sha": "6331cd3155aae1522d113d5740f211b5743bfcc0",
+      "subject": "fix(openrouter): stop forwarding reasoning as a create() kwarg (#1832)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "JS OpenAI SDK accepts raw reasoning field serialized in body (unlike Python create kwargs); existing directive tests check request body and absence of reasoning_effort."
+    },
+    {
+      "sha": "cfb8772d7e13338f9538200c19c1615a19d4a568",
+      "subject": "fix(anthropic): forward tools, stop sequences and thinking in batch requests (#1826)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Batch JSONL records now pass thinking, tools, tool choice/parallel and stop sequences through native request conversion; test fixture."
+    },
+    {
+      "sha": "ca5608a83ba5f3febc518fcaf38ecf7ff8054ef8",
+      "subject": "fix(messages): send strict=false for tools on the Responses bridge (#1828)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Responses bridge defaults function tools to non-strict, explicit strict:true survives conversion."
+    },
+    {
+      "sha": "1faa0f6e186718efe9cb2ef5e59854724626aacf",
+      "subject": "fix(reasoning): keep trailing chunks in order after a finished choice (#1836)",
+      "status": "ported",
+      "priority": "stream-correctness",
+      "note": "Choice-local XML state bypasses parser for finished choices; preserves trailing metadata/text and usage ordering, role on buffered partial tags and interleaved sibling choices."
+    },
+    {
+      "sha": "fe9a2201166720adac3e82a6833ae921c85828aa",
+      "subject": "fix(mistral): preserve supported reasoning effort for Large 4 (#1861)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Large 4 supports intermediate effort, maps none/minimal to low, max/xhigh to high; other Mistral models map explicit reasoning to high while none/auto omit field."
+    },
+    {
+      "sha": "1f3be1b0012276e3c1ac69498066b7fa59f40a66",
+      "subject": "tests: replace removed Nebius image model (#1885)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Changes only Python credentialed test model configuration; TS mocked tests are independent of removed Nebius model."
+    },
+    {
+      "sha": "979f88c11e74d2066b4a3a0c775e3929ce91d501",
+      "subject": "fix(usage): keep explicit zero cached tokens (#1883)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Bedrock retains zero cached read token counts; Gemini and Groq already use numeric rather than truthy checks. Bedrock fixture tests zero with cache write and corrected prompt/total counts."
+    },
+    {
+      "sha": "771b76510d1eecb636b13b41a8db96519f36c338",
+      "subject": "chore(deps): raise minimum OpenAI SDK to 3.26.0 (#1888)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python OpenAI SDK minimum v3; TS has separately locked OpenAI JS SDK."
+    },
+    {
+      "sha": "c5d2ec4b29010e799ccea1b6083e8507f94bb2c6",
+      "subject": "fix(gemini): preserve omitted cache reads in Responses (#1887)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Response SDK type still requires numeric cached_tokens; preserve compatibility accessor default zero when unknown but make it non-enumerable, matching upstream omitted serialization; explicit 0 remains serialized."
+    },
+    {
+      "sha": "efbfa2677e6dcb3bdc3cf0b60174bab4a4cb931f",
+      "subject": "fix(cohere): reject misaligned embedding batches (#1838)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Cohere response must contain one unique in-range index for each text input in each batch; reorder by index, reindex global result and sum usage; misalignment regression."
+    },
+    {
+      "sha": "7d800b14b4842ddb412601c08496d41e1ea49225",
+      "subject": "fix(messages): accept response blocks replayed through the completion bridge (#1830)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "TS Messages response content uses structurally compatible plain objects, not Python model instances. New result.content replay regression demonstrates direct reuse and retained reasoning without mutation."
+    },
+    {
+      "sha": "7e63caa6b5cb0009c7732e937a62874e58e627b7",
+      "subject": "fix(gemini): forward tools, tool_choice and response_format in batch requests (#1827)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Gemini inlined batch records use the same tool/toolChoice/server invocation and responseFormat conversion helpers as live requests; JSONL regression."
+    }
+  ]
+}

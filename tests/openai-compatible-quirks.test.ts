@@ -855,7 +855,7 @@ describe("OpenAI-compatible provider quirks", () => {
       usage: { completionTokens: 2, promptTokens: 11, totalTokens: 13 },
     });
     expect(chunks[2]).toMatchObject({
-      choices: [],
+      choices: [{ delta: {}, finishReason: "stop", index: 0 }],
       usage: { completionTokens: 3, promptTokens: 12, totalTokens: 15 },
     });
   });
@@ -877,6 +877,12 @@ describe("OpenAI-compatible provider quirks", () => {
         ],
         created: 1,
         id: "partial",
+        model: "model-1",
+      };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
+        created: 1,
+        id: "terminal",
         model: "model-1",
       };
     }
@@ -1181,6 +1187,12 @@ describe("OpenAI-compatible provider quirks", () => {
         id: "chatcmpl-abc",
         model: "magistral-medium-latest",
       };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
+        created: 1,
+        id: "chatcmpl-abc",
+        model: "magistral-medium-latest",
+      };
     }
     async function* plain(): AsyncIterable<JsonObject> {
       yield {
@@ -1191,6 +1203,12 @@ describe("OpenAI-compatible provider quirks", () => {
             index: 0,
           },
         ],
+        created: 1,
+        id: "chatcmpl-abc",
+        model: "mistral-medium-3-5",
+      };
+      yield {
+        choices: [{ finish_reason: "stop", index: 0 }],
         created: 1,
         id: "chatcmpl-abc",
         model: "mistral-medium-3-5",
@@ -1230,4 +1248,221 @@ describe("OpenAI-compatible provider quirks", () => {
     expect(unchangedChunks[0]?.choices[0]?.delta.content).toBeUndefined();
     expect(unchangedChunks[0]?.choices[0]?.delta.reasoning).toBe("just thinking, nothing special");
   });
+});
+
+describe("upstream catch-up provider wire contracts", () => {
+  function body(init: RequestInit | undefined) {
+    if (!isString(init?.body)) throw new TypeError("expected JSON request body");
+    return JSON.parse(init.body);
+  }
+  const message = { role: "user", content: "hello" } as const;
+  function jsonResponse() {
+    return new Response(JSON.stringify(response("ok")), {
+      headers: { "content-type": "application/json" },
+    });
+  }
+  it.each(["xai", "together", "ollama"])(
+    "normalizes provider-specific token and stop fields for %s",
+    async (name) => {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => jsonResponse());
+      const provider = AnyLLM.create(name, {
+        apiKey: "test",
+        clientOptions: { fetch },
+        maxRetries: 0,
+      });
+      await provider.completion({
+        model: "model",
+        messages: [message],
+        maxCompletionTokens: 7,
+        stop: "done",
+      });
+      const wire = body(fetch.mock.calls[0]?.[1]);
+      if (name !== "ollama") {
+        expect(wire.max_tokens).toBe(7);
+        expect(wire).not.toHaveProperty("max_completion_tokens");
+      }
+      if (name !== "together") expect(wire.stop).toEqual(["done"]);
+    },
+  );
+  it("forwards Groq structured streaming and defaults speech to wav", async () => {
+    const event = {
+      id: "chat",
+      created: 1,
+      model: "model",
+      object: "chat.completion.chunk",
+      choices: [{ index: 0, delta: { content: "{}" }, finish_reason: "stop" }],
+    };
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(
+        new Response(`data: ${JSON.stringify(event)}\n\ndata: [DONE]\n\n`, {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([1, 2]), { headers: { "content-type": "audio/wav" } }),
+      );
+    const provider = AnyLLM.create("groq", {
+      apiKey: "test",
+      clientOptions: { fetch },
+      maxRetries: 0,
+    });
+    const stream = await provider.completion({
+      model: "model",
+      messages: [message],
+      stream: true,
+      responseFormat: { type: "json_object" },
+    });
+    for await (const chunk of stream) expect(chunk.choices[0]?.finishReason).toBe("stop");
+    expect(body(fetch.mock.calls[0]?.[1]).response_format).toEqual({ type: "json_object" });
+    expect(await provider.speech({ model: "tts", voice: "alloy", input: "hi" })).toEqual(
+      new Uint8Array([1, 2]),
+    );
+    expect(body(fetch.mock.calls[1]?.[1]).response_format).toBe("wav");
+  });
+  it("can disable a configured environment API key without discarding explicit credentials", async () => {
+    vi.stubEnv("SHARED_TEST_KEY", "do-not-send");
+    try {
+      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => jsonResponse());
+      const options = {
+        name: "gateway",
+        apiBase: "https://gateway.example/v1",
+        envApiKey: "SHARED_TEST_KEY",
+        allowEnvApiKey: false,
+        requiresApiKey: false,
+        clientOptions: { fetch },
+        maxRetries: 0,
+      };
+      await AnyLLM.createOpenAICompatible(options).completion({
+        model: "model",
+        messages: [message],
+      });
+      expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).not.toContain(
+        "do-not-send",
+      );
+      await AnyLLM.createOpenAICompatible({ ...options, apiKey: "explicit" }).completion({
+        model: "model",
+        messages: [message],
+      });
+      expect(new Headers(fetch.mock.calls[1]?.[1]?.headers).get("authorization")).toBe(
+        "Bearer explicit",
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+it("extracts truncated XML reasoning only on a complete message and preserves mismatched tags", async () => {
+  const create = vi
+    .fn()
+    .mockResolvedValueOnce(response("answer <think>truncated", "length"))
+    .mockResolvedValueOnce(response("<think>keep</thinking> answer"));
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create } } }),
+  );
+  const first = await provider.completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+  });
+  expect(first).toMatchObject({
+    choices: [{ finishReason: "length", message: { content: "answer", reasoning: "truncated" } }],
+  });
+  const second = await provider.completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+  });
+  expect(second).toMatchObject({
+    choices: [{ message: { content: "<think>keep</thinking> answer" } }],
+  });
+});
+
+it("keeps XML trailing text in order after a finished choice", async () => {
+  async function* stream() {
+    yield {
+      choices: [{ delta: { content: "<think>reason" }, index: 0, finish_reason: null }],
+      id: "first",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [{ delta: { content: "</think>answer" }, index: 0, finish_reason: "stop" }],
+      id: "terminal",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [{ delta: { content: "<thi" }, index: 0, finish_reason: null }],
+      id: "trailing",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      id: "usage",
+      created: 1,
+      model: "m",
+    };
+  }
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } } }),
+  );
+  const result = await provider.completion({
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of result) chunks.push(chunk);
+  expect(chunks.map((chunk) => chunk.id)).toEqual(["first", "terminal", "trailing", "usage"]);
+  expect(chunks[2]?.choices[0]?.delta.content).toBe("<thi");
+});
+
+it("keeps assistant role and interleaved choice text across a buffered XML tag", async () => {
+  async function* stream() {
+    yield {
+      id: "first",
+      created: 1,
+      model: "m",
+      choices: [
+        {
+          index: 0,
+          delta: { role: "assistant", content: "<think></think><" },
+          finish_reason: null,
+        },
+        { index: 1, delta: { content: "X" }, finish_reason: null },
+      ],
+    };
+    yield {
+      id: "second",
+      created: 1,
+      model: "m",
+      choices: [
+        { index: 0, delta: { content: "b>" }, finish_reason: "stop" },
+        { index: 1, delta: {}, finish_reason: "stop" },
+      ],
+    };
+  }
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } } }),
+  );
+  const result = await provider.completion({
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of result) chunks.push(chunk);
+  expect(chunks[0]?.choices[0]?.delta.role).toBe("assistant");
+  expect(chunks[0]?.choices[1]?.delta.content).toBe("X");
+  expect(chunks[1]?.choices[0]?.delta.content).toBe("<b>");
 });

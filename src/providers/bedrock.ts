@@ -1,3 +1,6 @@
+import { cutAtStop, cutStreamAtStop } from "./bedrock-stop.js";
+import { applyEncodingFormat, resolveEncodingFormat } from "../embedding.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { randomUUID } from "node:crypto";
 
 import { includeWhen } from "../utils.js";
@@ -66,6 +69,8 @@ import {
   getEnvironmentVariable,
   isAsyncIterable,
   iterateClosing,
+  abortOnStreamReturn,
+  produceClosingAsyncIterable,
   rejectMaxRetries,
   resolveOutputTokenLimit,
   timeoutAbortOptions,
@@ -248,6 +253,17 @@ const INVOKE_MODEL_OPTIONS = new Set([
   "trace",
 ]);
 
+export function isErgoModel(model: string) {
+  return model.includes("amazon.ergo");
+}
+function isNova2LiteModel(model: string) {
+  return model.includes("amazon.nova-2-lite");
+}
+function isGrokReasoningModel(model: string) {
+  return model.includes("xai.grok-4.6") || model.includes("xai.grok-4.7");
+}
+const ergoReasoningEfforts = new Set<ReasoningEffort>(["low", "medium", "high", "xhigh", "max"]);
+const grokReasoningEfforts = new Set<ReasoningEffort>(["low", "medium", "high", "xhigh"]);
 const gptOssReasoningEfforts = new Set<ReasoningEffort>(["high", "low", "medium"]);
 
 interface BedrockNativeStreamEvent {
@@ -538,7 +554,12 @@ type BedrockToolResultBlock =
   | { json: JsonObject }
   | { text: string };
 
+interface CachePointBlock {
+  cachePoint: { type: "default"; ttl?: "1h" | "5m" };
+}
+
 type BedrockContentBlock =
+  | CachePointBlock
   | { image: ReturnType<typeof dataImage> }
   | { text: string }
   | { toolResult: { content: BedrockToolResultBlock[]; toolUseId: string } }
@@ -570,11 +591,25 @@ function assistantMessage(message: ChatMessage): BedrockMessage | undefined {
   if (isString(message.content) && message.content.length > 0) {
     content.push({ text: message.content });
   } else if (Array.isArray(message.content)) {
-    content.push(
-      ...message.content.flatMap((part) =>
-        part.type === "text" && "text" in part && isString(part.text) ? [{ text: part.text }] : [],
-      ),
-    );
+    for (const part of message.content) {
+      if (!isJsonObject(part))
+        throw invalidRequest("Assistant message content parts must be objects.");
+      if (part.type !== "text" && part.type !== "refusal")
+        throw new UnsupportedParameterError(
+          "assistant content",
+          "bedrock",
+          "Assistant messages only accept text and refusal parts.",
+        );
+      const value = part[part.type];
+      if (!isString(value))
+        throw invalidRequest("Assistant message text or refusal must be a string.");
+      if (value.length > 0) content.push({ text: value });
+    }
+  }
+  if (message.refusal !== undefined && message.refusal !== null) {
+    if (!isString(message.refusal))
+      throw invalidRequest("Assistant message refusal must be a string.");
+    if (message.refusal.length > 0) content.push({ text: message.refusal });
   }
   for (const toolCall of message.toolCalls ?? []) {
     let input: JsonValue;
@@ -650,10 +685,68 @@ function convertSystemContent(content: ChatMessage["content"]): { text: string }
   });
 }
 
-function convertMessages(messages: ChatMessage[]) {
-  const system = messages
-    .filter((message) => message.role === "system" || message.role === "developer")
-    .flatMap((message) => convertSystemContent(message.content));
+function messageCachePoint(message: ChatMessage, model: string): CachePointBlock | undefined {
+  if (!isAnthropicBedrockModel(model) && !model.includes("amazon.nova") && !isErgoModel(model))
+    return undefined;
+  const marks = [
+    message.cacheControl,
+    message.extraContent?.cache_control,
+    message.extraContent?.cacheControl,
+    ...(Array.isArray(message.content)
+      ? message.content.flatMap((part) => [
+          "cacheControl" in part ? part.cacheControl : undefined,
+          "cache_control" in part ? part.cache_control : undefined,
+        ])
+      : []),
+  ].filter((mark) => isJsonObject(mark) && mark.type === "ephemeral");
+  if (marks.length === 0) return undefined;
+  const long = marks.some((mark) => isJsonObject(mark) && mark.ttl === "1h");
+  const short = marks.some((mark) => isJsonObject(mark) && mark.ttl === "5m");
+  const ttl: "1h" | "5m" | undefined = isAnthropicBedrockModel(model)
+    ? long
+      ? "1h"
+      : short
+        ? "5m"
+        : undefined
+    : undefined;
+  return { cachePoint: { type: "default", ...includeWhen(ttl !== undefined, { ttl }) } };
+}
+
+function settleCachePoints(
+  system: ({ text: string } | CachePointBlock)[],
+  messages: BedrockMessage[],
+  model: string,
+) {
+  if (isErgoModel(model))
+    for (const message of messages) {
+      message.content = message.content.filter(
+        (block, index) =>
+          !("cachePoint" in block) ||
+          (message.role === "user" && index > 0 && "text" in (message.content[index - 1] ?? {})),
+      );
+    }
+  const contents = [system, ...messages.map((message) => message.content)];
+  let excess = contents.flat().filter((block) => "cachePoint" in block).length - 4;
+  let shorter = false;
+  for (const content of contents) {
+    for (let i = 0; i < content.length;) {
+      const block = content[i];
+      if (block !== undefined && "cachePoint" in block) {
+        if (excess > 0) {
+          content.splice(i, 1);
+          excess--;
+          continue;
+        }
+        if (block.cachePoint.ttl !== "1h") shorter = true;
+        else if (shorter) delete block.cachePoint.ttl;
+      }
+      i++;
+    }
+  }
+}
+
+function convertMessages(messages: ChatMessage[], model: string) {
+  const system: ({ text: string } | CachePointBlock)[] = [];
   const converted: BedrockMessage[] = [];
   let pendingToolResults: BedrockContentBlock[] = [];
   const flushTools = (): void => {
@@ -663,18 +756,28 @@ function convertMessages(messages: ChatMessage[]) {
   };
 
   for (const message of messages) {
-    if (message.role === "system" || message.role === "developer") continue;
+    const cache = messageCachePoint(message, model);
+    if (message.role === "system" || message.role === "developer") {
+      system.push(...convertSystemContent(message.content));
+      if (cache !== undefined) system.push(cache);
+      continue;
+    }
     if (message.role === "tool") {
       pendingToolResults.push(toolResult(message));
+      if (cache !== undefined) pendingToolResults.push(cache);
       continue;
     }
     flushTools();
     if (message.role === "assistant") {
       const assistant = assistantMessage(message);
-      if (assistant !== undefined) converted.push(assistant);
+      if (assistant !== undefined) {
+        if (cache !== undefined) assistant.content.push(cache);
+        converted.push(assistant);
+      }
       continue;
     }
     const user = userContent(message.content);
+    if (cache !== undefined) user.push(cache);
     const last = converted.at(-1);
     if (last?.role === "user") {
       last.content.push(...user);
@@ -683,6 +786,7 @@ function convertMessages(messages: ChatMessage[]) {
     }
   }
   flushTools();
+  settleCachePoints(system, converted, model);
   return {
     messages: converted,
     ...includeWhen(!(system.length === 0), { system }),
@@ -743,6 +847,76 @@ function structuredOutputTool(responseFormat: JsonObject) {
         json: schema,
       },
       name: structuredOutputToolName,
+    },
+  };
+}
+
+function requireClosedObjects(schema: JsonObject): void {
+  const declaration = schema.type;
+  if (
+    declaration === "object" ||
+    (Array.isArray(declaration) && declaration.includes("object")) ||
+    "properties" in schema ||
+    "additionalProperties" in schema
+  ) {
+    if (schema.additionalProperties !== undefined && schema.additionalProperties !== false)
+      throw new UnsupportedParameterError(
+        "responseFormat schema",
+        "bedrock",
+        "Bedrock native output requires additionalProperties: false on every object.",
+      );
+    schema.additionalProperties = false;
+  }
+  for (const key of [
+    "properties",
+    "patternProperties",
+    "$defs",
+    "definitions",
+    "dependentSchemas",
+  ]) {
+    const map = schema[key];
+    if (isJsonObject(map))
+      for (const child of Object.values(map)) if (isJsonObject(child)) requireClosedObjects(child);
+  }
+  for (const key of [
+    "items",
+    "additionalItems",
+    "contains",
+    "propertyNames",
+    "not",
+    "if",
+    "then",
+    "else",
+    "unevaluatedItems",
+    "unevaluatedProperties",
+    "allOf",
+    "anyOf",
+    "oneOf",
+    "prefixItems",
+  ]) {
+    const child = schema[key];
+    if (isJsonObject(child)) requireClosedObjects(child);
+    else if (Array.isArray(child))
+      for (const nested of child) if (isJsonObject(nested)) requireClosedObjects(nested);
+  }
+}
+
+function ergoOutputConfig(responseFormat: JsonObject) {
+  const schema = structuredClone(structuredOutputTool(responseFormat).toolSpec.inputSchema.json);
+  requireClosedObjects(schema);
+  const named = objectRecord(responseFormat.json_schema);
+  return {
+    textFormat: {
+      type: "json_schema",
+      structure: {
+        jsonSchema: {
+          schema: JSON.stringify(schema),
+          name: isString(named?.name) && named.name.length > 0 ? named.name : "structured_output",
+          ...includeWhen(isString(named?.description) && named.description.length > 0, {
+            description: named?.description,
+          }),
+        },
+      },
     },
   };
 }
@@ -821,7 +995,7 @@ function convertToolChoice(
 
 function toolConfiguration(params: CompletionParams, messages: BedrockMessage[]) {
   const tools = configuredTools(params);
-  if (params.responseFormat !== undefined) {
+  if (params.responseFormat !== undefined && !isErgoModel(params.model)) {
     if (isGptOssBedrockModel(params.model)) {
       throw new UnsupportedParameterError(
         "responseFormat",
@@ -889,7 +1063,10 @@ function toolConfiguration(params: CompletionParams, messages: BedrockMessage[])
     params.reasoningEffort !== undefined &&
     params.reasoningEffort !== "auto" &&
     params.reasoningEffort !== "none" &&
-    !isGptOssBedrockModel(params.model)
+    !isGptOssBedrockModel(params.model) &&
+    !isErgoModel(params.model) &&
+    !isNova2LiteModel(params.model) &&
+    !isGrokReasoningModel(params.model)
   ) {
     throw new UnsupportedParameterError(
       "toolChoice with reasoningEffort",
@@ -902,18 +1079,22 @@ function toolConfiguration(params: CompletionParams, messages: BedrockMessage[])
 }
 
 function completionRequest(params: CompletionParams) {
-  const converted = convertMessages(params.messages);
+  const converted = convertMessages(params.messages, params.model);
   const stop = params.stop;
+  const ergo = isErgoModel(params.model);
+  const nova = isNova2LiteModel(params.model);
+  const grok = isGrokReasoningModel(params.model);
+  const highNova = nova && params.reasoningEffort === "high";
   const inferenceConfig = compactObject({
-    maxTokens: resolveOutputTokenLimit(params),
+    maxTokens: highNova ? undefined : resolveOutputTokenLimit(params),
     stopSequences:
-      stop === undefined || stop === "" || (Array.isArray(stop) && stop.length === 0)
+      ergo || stop === undefined || stop === "" || (Array.isArray(stop) && stop.length === 0)
         ? undefined
         : isString(stop)
           ? [stop]
           : stop,
-    temperature: params.temperature,
-    topP: params.topP,
+    temperature: highNova ? undefined : params.temperature,
+    topP: highNova ? undefined : params.topP,
   });
   const configuredFields = params.providerOptions?.additionalModelRequestFields;
   const configuredFieldsObject: JsonObject = isObject(configuredFields)
@@ -933,7 +1114,28 @@ function completionRequest(params: CompletionParams) {
         "gpt-oss on Bedrock takes one of: low, medium, high.",
       );
     }
-    if (!gptOss && !isAnthropicBedrockModel(params.model) && !params.model.startsWith("arn:")) {
+    const allowedEfforts = ergo
+      ? ergoReasoningEfforts
+      : nova
+        ? gptOssReasoningEfforts
+        : grok
+          ? grokReasoningEfforts
+          : undefined;
+    if (allowedEfforts !== undefined && !allowedEfforts.has(params.reasoningEffort)) {
+      throw new UnsupportedParameterError(
+        "reasoningEffort",
+        "bedrock",
+        "Supported reasoning efforts: " + [...allowedEfforts].join(", "),
+      );
+    }
+    if (
+      !gptOss &&
+      !ergo &&
+      !nova &&
+      !grok &&
+      !isAnthropicBedrockModel(params.model) &&
+      !params.model.startsWith("arn:")
+    ) {
       throw new UnsupportedParameterError(
         "reasoningEffort",
         "bedrock",
@@ -942,6 +1144,18 @@ function completionRequest(params: CompletionParams) {
     }
     if (gptOss) {
       additionalModelRequestFields.reasoning_effort = params.reasoningEffort;
+    } else if (ergo || grok) {
+      const reasoning: JsonObject = isJsonObject(additionalModelRequestFields.reasoning)
+        ? parseJsonObject(additionalModelRequestFields.reasoning)
+        : {};
+      const merged: JsonObject = { ...reasoning, effort: params.reasoningEffort };
+      if (ergo && !("summary" in merged)) merged.summary = "auto";
+      additionalModelRequestFields.reasoning = merged;
+    } else if (nova) {
+      additionalModelRequestFields.reasoningConfig = {
+        type: "enabled",
+        maxReasoningEffort: params.reasoningEffort,
+      };
     } else {
       additionalModelRequestFields.reasoning_config = {
         budget_tokens: reasoningBudgets[params.reasoningEffort],
@@ -959,6 +1173,12 @@ function completionRequest(params: CompletionParams) {
         : additionalModelRequestFields,
     inferenceConfig: Object.keys(inferenceConfig).length === 0 ? undefined : inferenceConfig,
     modelId: params.model,
+    ...includeWhen(ergo && params.responseFormat !== undefined, {
+      outputConfig:
+        ergo && params.responseFormat !== undefined
+          ? ergoOutputConfig(params.responseFormat)
+          : undefined,
+    }),
     toolConfig,
   });
 }
@@ -975,7 +1195,9 @@ function normalizedUsage(value: JsonValue | undefined): CompletionUsage | undefi
     completionTokens: output,
     promptTokens: prompt,
     totalTokens: prompt + output,
-    ...includeWhen(!(cacheRead === 0), { promptTokensDetails: { cachedTokens: cacheRead } }),
+    ...includeWhen(isNumber(usage.cacheReadInputTokens), {
+      promptTokensDetails: { cachedTokens: cacheRead },
+    }),
   };
 }
 
@@ -1218,7 +1440,7 @@ function streamChunk<Value>(
   };
 }
 
-async function* normalizeStream<Event>(
+function normalizeStream<Event>(
   stream: AsyncIterable<Event>,
   model: string,
   responseId: string,
@@ -1229,10 +1451,12 @@ async function* normalizeStream<Event>(
     model,
     toolIndices: new Map<number, number>(),
   };
-  for await (const event of iterateClosing(stream)) {
-    const chunk = streamChunk(event, state);
-    if (chunk !== undefined) yield chunk;
-  }
+  return produceClosingAsyncIterable(stream, async function* (source) {
+    for await (const event of source) {
+      const chunk = streamChunk(event, state);
+      if (chunk !== undefined) yield chunk;
+    }
+  });
 }
 
 const batchStatuses = {
@@ -1368,17 +1592,19 @@ function requestIdOf(response: { $metadata?: { requestId?: string } }): string {
     : mintedCompletionId();
 }
 
-async function* pegasusResponseStream(
+function pegasusResponseStream(
   stream: AsyncIterable<BedrockNativeStreamEvent>,
   modelId: string,
   requestId: string,
 ): AsyncIterable<ChatCompletionChunk> {
   const created = unixTimestamp();
-  for await (const event of iterateClosing(stream)) {
-    const payload = bedrockStreamPayload(event);
-    if (payload === undefined) continue;
-    yield* convertPegasusStreamEvent(payload, modelId, requestId, created);
-  }
+  return produceClosingAsyncIterable(stream, async function* (source) {
+    for await (const event of source) {
+      const payload = bedrockStreamPayload(event);
+      if (payload === undefined) continue;
+      yield* convertPegasusStreamEvent(payload, modelId, requestId, created);
+    }
+  });
 }
 
 function batchResults(text: string, model: string): BatchResult {
@@ -1432,6 +1658,7 @@ function batchResults(text: string, model: string): BatchResult {
 /** AWS Bedrock adapter using Converse, model invocation, control-plane, and S3 APIs. */
 export class BedrockProvider extends BaseProvider {
   readonly metadata: ProviderMetadata;
+  protected override readonly readsCacheControlSideChannel: boolean = true;
   private readonly control: BedrockControlClientLike;
   private readonly runtime: BedrockClientLike;
   private readonly s3: BedrockS3ClientLike;
@@ -1444,6 +1671,18 @@ export class BedrockProvider extends BaseProvider {
     this.control = resolved.control;
     this.runtime = resolved.runtime;
     this.s3 = resolved.s3;
+    if (clients.control === undefined && resolved.control instanceof BedrockClient)
+      this.ownResource(resolved.control, () => {
+        if (resolved.control instanceof BedrockClient) resolved.control.destroy();
+      });
+    if (clients.runtime === undefined && resolved.runtime instanceof BedrockRuntimeClient)
+      this.ownResource(resolved.runtime, () => {
+        if (resolved.runtime instanceof BedrockRuntimeClient) resolved.runtime.destroy();
+      });
+    if (clients.s3 === undefined && resolved.s3 instanceof S3Client)
+      this.ownResource(resolved.s3, () => {
+        if (resolved.s3 instanceof S3Client) resolved.s3.destroy();
+      });
     const apiBase = options.apiBase ?? getEnvironmentVariable("AWS_ENDPOINT_URL_BEDROCK_RUNTIME");
     this.metadata = completeProviderMetadata({
       capabilities: { ...bedrockCapabilities },
@@ -1462,19 +1701,24 @@ export class BedrockProvider extends BaseProvider {
   }
 
   override supportsCompletionResponseFormat(model: string): boolean {
-    return isAnthropicBedrockModel(model) || isPegasusBedrockModel(model);
+    return isAnthropicBedrockModel(model) || isPegasusBedrockModel(model) || isErgoModel(model);
   }
 
   override messages(
     params: MessagesParams,
     options?: CompletionOperationOptions,
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
+    if (params.safeguards !== undefined)
+      return Promise.reject(new UnsupportedParameterError("safeguards", "bedrock"));
     const outputConfig = formatlessOutputConfig(params);
     if (
       (params.outputFormat !== undefined && outputConfig === undefined) ||
       !this.servesMessagesNatively(params.model)
     ) {
-      return super.messages(withoutEffortBesideAFormat(params), options);
+      return super.messages(
+        isErgoModel(params.model) ? params : withoutEffortBesideAFormat(params),
+        options,
+      );
     }
     return this.execute(async () => {
       const body = bedrockNativeMessagesBody(params);
@@ -1558,17 +1802,34 @@ export class BedrockProvider extends BaseProvider {
     modelId: string,
   ): Promise<AsyncIterable<ChatCompletionChunk> | ChatCompletion> {
     const requestOptions = timeoutAbortOptions(params.timeout);
+    const stops = isErgoModel(modelId)
+      ? (isString(params.stop) ? [params.stop] : (params.stop ?? [])).filter(
+          (stop) => stop.length > 0,
+        )
+      : [];
     if (params.stream === true) {
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
       const command = new ConverseStreamCommand(request as never);
-      const response = await (requestOptions === undefined
-        ? this.runtime.send(command)
-        : this.runtime.send(command, requestOptions));
+      const controller = new AbortController();
+      const signal =
+        requestOptions === undefined
+          ? controller.signal
+          : AbortSignal.any([controller.signal, requestOptions.abortSignal]);
+      const response = await this.runtime.send(command, { abortSignal: signal });
       if (!isAsyncIterable(response.stream)) {
         throw new TypeError("Bedrock returned an empty Converse stream.");
       }
-      return this.protectStream(
-        normalizeStream(response.stream, params.model, requestIdOf(response)),
+      const normalized = requireFinishedChoices(
+        normalizeStream(
+          iterateClosing(abortOnStreamReturn(response.stream, controller)),
+          params.model,
+          requestIdOf(response),
+        ),
+        "bedrock",
+      );
+      return abortOnStreamReturn(
+        this.protectStream(stops.length > 0 ? cutStreamAtStop(normalized, stops) : normalized),
+        controller,
       );
     }
     // SAFETY: The provider contract establishes the asserted representation at this boundary.
@@ -1586,7 +1847,7 @@ export class BedrockProvider extends BaseProvider {
     ) {
       return recoverTextToolCall(completion, declaredToolNames(params.tools));
     }
-    return completion;
+    return stops.length > 0 ? cutAtStop(completion, stops) : completion;
   }
 
   private async pegasusCompletion(
@@ -1618,7 +1879,10 @@ export class BedrockProvider extends BaseProvider {
         throw new TypeError("Bedrock returned an empty Pegasus stream.");
       }
       return this.protectStream(
-        pegasusResponseStream(response.body, params.model, requestIdOf(response)),
+        requireFinishedChoices(
+          pegasusResponseStream(response.body, params.model, requestIdOf(response)),
+          "bedrock",
+        ),
       );
     }
     const { payload, requestId } = await invokeModelJson(this.runtime, request, requestOptions);
@@ -1677,11 +1941,13 @@ export class BedrockProvider extends BaseProvider {
         new TypeError("Bedrock embeddings require a string or an array of strings."),
       );
     }
-    if (params.encodingFormat === "base64") {
-      return Promise.reject(new TypeError("Bedrock embeddings do not support base64 encoding."));
-    }
     const texts = isString(input) ? [input] : input;
     return this.execute(async () => {
+      const { encodingFormat, providerOptions } = resolveEncodingFormat(
+        params.encodingFormat,
+        params.providerOptions,
+        "bedrock",
+      );
       const data: EmbeddingResponse["data"] = [];
       let totalTokens = 0;
       for (const [index, text] of texts.entries()) {
@@ -1691,7 +1957,7 @@ export class BedrockProvider extends BaseProvider {
               compactObject({
                 dimensions: params.dimensions,
                 inputText: text,
-                ...params.providerOptions,
+                ...providerOptions,
               }),
             ),
             contentType: "application/json",
@@ -1712,13 +1978,16 @@ export class BedrockProvider extends BaseProvider {
         });
         totalTokens += Number(parsed.inputTextTokenCount ?? 0);
       }
-      return {
-        data,
-        model: params.model,
-        object: "list",
-        provider: "bedrock",
-        usage: { promptTokens: totalTokens, totalTokens },
-      };
+      return applyEncodingFormat(
+        {
+          data,
+          model: params.model,
+          object: "list",
+          provider: "bedrock",
+          usage: { promptTokens: totalTokens, totalTokens },
+        },
+        encodingFormat,
+      );
     });
   }
 

@@ -1,6 +1,12 @@
 import { UnsupportedParameterError } from "./errors.js";
-import type { Embedding, EmbeddingResponse, JsonObject, JsonValue } from "./types.js";
-import { isString } from "./utils.js";
+import type {
+  Embedding,
+  EmbeddingParams,
+  EmbeddingResponse,
+  JsonObject,
+  JsonValue,
+} from "./types.js";
+import { isObject, isString } from "./utils.js";
 
 export type EmbeddingEncodingFormat = "base64" | "float";
 
@@ -75,4 +81,12 @@ export function applyEncodingFormat(
 function encodeEmbeddingItem(embedding: Embedding["embedding"]): string {
   if (isString(embedding)) return embedding;
   return encodeEmbeddingVector(embedding);
+}
+
+/** Distinguish media/text content-part arrays from existing token-ID arrays. */
+export function hasEmbeddingContentParts(input: EmbeddingParams["input"]): boolean {
+  return (
+    Array.isArray(input) &&
+    input.some((item) => Array.isArray(item) && item.some((part) => isObject(part)))
+  );
 }

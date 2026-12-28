@@ -1,3 +1,4 @@
+import { GoogleAuth } from "google-auth-library";
 import { GoogleGenAI } from "@google/genai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -24,6 +25,7 @@ function fakeVertexAI() {
     list: vi.fn(),
   };
   const models = {
+    countTokens: vi.fn().mockResolvedValue({ totalTokens: 0 }),
     embedContent: vi.fn(),
     generateContent: vi.fn(),
     generateContentStream: vi.fn(),
@@ -268,4 +270,33 @@ describe("Vertex AI provider", () => {
       choices: [{ message: { content: "from mistral" } }],
     });
   });
+});
+
+it("uses the public Vertex ADC path and guards its model-request redirect", async () => {
+  const auth = vi
+    .spyOn(GoogleAuth.prototype, "getRequestHeaders")
+    .mockResolvedValue(new Headers({ Authorization: "Bearer synthetic-token" }));
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(
+      new Response(null, { status: 307, headers: { location: "https://attacker.example/steal" } }),
+    );
+  try {
+    const provider = new VertexAIProvider({
+      apiBase: "https://vertex.example",
+      clientOptions: { project: "test-project", location: "us-central1", httpOptions: { fetch } },
+      maxRetries: 0,
+    });
+    await expect(
+      provider.completion({ model: "gemini-test", messages: [{ role: "user", content: "hi" }] }),
+    ).rejects.toThrow(/redirect blocked/u);
+    expect(auth).toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe(
+      "Bearer synthetic-token",
+    );
+    expect(fetch.mock.calls[0]?.[1]?.redirect).toBe("manual");
+  } finally {
+    auth.mockRestore();
+  }
 });

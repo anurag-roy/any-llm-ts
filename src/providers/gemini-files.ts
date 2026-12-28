@@ -438,9 +438,20 @@ export async function downloadGeminiFile(
       "x-goog-api-key": auth.apiKey,
     }),
   };
-  const response = await fetch(downloadUrl(fileId, auth, metadata.downloadUri), {
+  const target = new URL(downloadUrl(fileId, auth, metadata.downloadUri));
+  const allowedOrigins = new Set([
+    new URL(DEFAULT_API_BASE).origin,
+    new URL(auth.apiBase ?? DEFAULT_API_BASE).origin,
+  ]);
+  if (!allowedOrigins.has(target.origin) || target.username !== "" || target.password !== "")
+    throw new ProviderError(
+      "Gemini download URI is outside the configured or official API origin.",
+      { provider: PROVIDER_NAME },
+    );
+  const response = await fetch(target.href, {
     headers,
     method: "GET",
+    redirect: "error",
     ...includeWhen(!(httpOptions?.timeout === undefined), {
       signal: AbortSignal.timeout(httpOptions?.timeout ?? 0),
     }),

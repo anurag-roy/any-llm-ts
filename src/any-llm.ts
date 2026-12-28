@@ -1,3 +1,5 @@
+import { hasEmbeddingContentParts } from "./embedding.js";
+import { withoutBridgedThinkingSignatures } from "./messages-compat.js";
 import { includeWhen } from "./utils.js";
 import type { JsonValue } from "./types.js";
 import type { JsonObject } from "./types.js";
@@ -93,6 +95,15 @@ export class AnyLLM {
     this.metadata = structuredClone(adapter.metadata);
   }
 
+  /** Dispose library-owned provider resources; injected SDK clients remain caller-owned. */
+  close(): Promise<void> {
+    return this.adapter.close();
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
+  }
+
   static create(provider: string, options: ProviderOptions = {}): AnyLLM {
     return new AnyLLM(createProvider(provider, options));
   }
@@ -116,7 +127,9 @@ export class AnyLLM {
         capabilities,
       }),
       ...includeWhen(!(options.envApiBase === undefined), { envApiBase: options.envApiBase }),
-      ...includeWhen(!(options.envApiKey === undefined), { envApiKey: options.envApiKey }),
+      ...includeWhen(options.allowEnvApiKey !== false && options.envApiKey !== undefined, {
+        envApiKey: options.envApiKey,
+      }),
       ...includeWhen(!(options.requiresApiKey === undefined), {
         requiresApiKey: options.requiresApiKey,
       }),
@@ -303,6 +316,13 @@ export class AnyLLM {
   }
 
   embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    if (
+      hasEmbeddingContentParts(params.input) &&
+      this.adapter.metadata.embeddingInputModalities === undefined
+    )
+      return Promise.reject(
+        new UnsupportedParameterError("multimodal embedding input", this.provider),
+      );
     return this.adapter.embedding(params);
   }
 
@@ -388,11 +408,15 @@ export class AnyLLM {
     return this.adapter.videoGeneration(params);
   }
 
-  retrieveVideo(videoId: string, providerOptions?: JsonObject): Promise<VideoJob> {
+  retrieveVideo(
+    videoId: string,
+    providerOptions?: JsonObject,
+    signal?: AbortSignal,
+  ): Promise<VideoJob> {
     if (!this.metadata.capabilities.videoGeneration) {
       return Promise.reject(new UnsupportedOperationError("video generation", this.provider));
     }
-    return this.adapter.retrieveVideo(videoId, providerOptions);
+    return this.adapter.retrieveVideo(videoId, providerOptions, signal);
   }
 
   completeVideoJob(payload: JsonObject, model?: string): VideoJob {
@@ -405,16 +429,45 @@ export class AnyLLM {
   async pollVideo(videoId: string, options: PollVideoOptions = {}): Promise<VideoJob> {
     const pollInterval = options.pollInterval ?? 5;
     const timeout = options.timeout === undefined ? 600 : options.timeout;
-    const deadline = timeout === null ? undefined : Date.now() + timeout * 1_000;
-    let job = await this.retrieveVideo(videoId, options.providerOptions);
-    while (!job.done) {
-      if (deadline !== undefined && Date.now() >= deadline) {
-        throw new Error(`Video job ${videoId} is still ${job.status} after ${timeout} seconds.`);
+    if (timeout !== null && (!Number.isFinite(timeout) || timeout < 0))
+      throw new TypeError("timeout must be nonnegative and finite, or null.");
+    if (!Number.isFinite(pollInterval) || pollInterval < 0)
+      throw new TypeError("pollInterval must be nonnegative and finite.");
+    const controller = new AbortController();
+    let status = "unknown";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline =
+      timeout === null
+        ? undefined
+        : new Promise<never>((_resolve, reject) => {
+            timer = setTimeout(() => {
+              const error = new Error(
+                `Video job ${videoId} is still ${status} after ${timeout} seconds.`,
+              );
+              reject(error);
+              controller.abort(error);
+            }, timeout * 1000);
+          });
+    const withinBudget = <T>(operation: Promise<T>): Promise<T> =>
+      deadline === undefined ? operation : Promise.race([operation, deadline]);
+    try {
+      for (;;) {
+        const job = await withinBudget(
+          this.retrieveVideo(
+            videoId,
+            options.providerOptions,
+            timeout === null ? undefined : controller.signal,
+          ),
+        );
+        status = job.status;
+        if (job.done) return job;
+        await withinBudget(
+          delay(pollInterval * 1000, timeout === null ? undefined : controller.signal),
+        );
       }
-      await delay(pollInterval * 1_000);
-      job = await this.retrieveVideo(videoId, options.providerOptions);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
     }
-    return job;
   }
 
   downloadVideo(output: VideoOutput, providerOptions?: JsonObject): Promise<Uint8Array> {
@@ -438,6 +491,7 @@ export class AnyLLM {
   ): Promise<
     AsyncIterable<MessageStreamEvent> | MessageResponse | ParsedMessageResponse<JsonValue>
   > {
+    params = { ...params, messages: withoutBridgedThinkingSignatures(params.messages) };
     this.validatePromptCacheKey(params.promptCacheKey);
     if (params.inferenceGeo !== undefined && !this.adapter.supportsMessagesInferenceGeo) {
       throw new UnsupportedParameterError("inference_geo", this.provider);

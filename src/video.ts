@@ -202,6 +202,7 @@ export async function downloadVideoUrl(url: string, init: RequestInit = {}): Pro
   for (let hop = 0; hop < 10; hop += 1) {
     const response = await fetch(current, { redirect: "manual", ...init });
     if (response.status >= 300 && response.status < 400) {
+      if (init.redirect === "error") throw new Error("Video download redirect blocked.");
       const location = response.headers.get("location");
       if (location === null || location.length === 0) {
         throw new Error(`Failed to download video: ${response.status} ${response.statusText}`);
@@ -242,9 +243,7 @@ export function videoOutput(fields: VideoOutput): VideoOutput {
   };
 }
 
-export async function delay(milliseconds: number): Promise<void> {
-  if (milliseconds <= 0) return;
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, milliseconds);
-  });
+export async function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
+  const { setTimeout: wait } = await import("node:timers/promises");
+  await wait(Math.max(0, milliseconds), undefined, { signal });
 }

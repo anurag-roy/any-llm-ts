@@ -49,6 +49,37 @@ describe("provider error normalization", () => {
     expect(normalized.cause).toBe(original);
   });
 
+  it("recognizes AWS JS service and stream exception metadata", () => {
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("denied"), {
+          name: "AccessDeniedException",
+          $metadata: { httpStatusCode: 403 },
+        }),
+        "bedrock",
+      ),
+    ).toMatchObject({
+      name: "AuthenticationError",
+      code: "AccessDeniedException",
+      statusCode: 403,
+    });
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("slow"), {
+          name: "ThrottlingException",
+          $metadata: { httpStatusCode: 429 },
+        }),
+        "sagemaker",
+      ),
+    ).toBeInstanceOf(RateLimitError);
+    expect(
+      normalizeProviderError(
+        Object.assign(new Error("slow"), { name: "ThrottlingException" }),
+        "bedrock",
+      ),
+    ).toBeInstanceOf(RateLimitError);
+  });
+
   it("classifies file-operation 404s as ProviderFileNotFoundError", () => {
     const normalized = normalizeProviderError(
       { message: "File not found", status: 404 },
@@ -140,6 +171,28 @@ describe("provider error normalization", () => {
       expect((normalized as RateLimitError).retryAfter).toBeUndefined();
     },
   );
+
+  it.each([
+    ["20s", "20"],
+    ["0.125s", "0.125"],
+    ["0s", "0"],
+    ["-1s", undefined],
+    ["soon", undefined],
+  ])("maps Gemini's JSON RetryInfo for %s", (delay, expected) => {
+    const message = JSON.stringify({
+      error: {
+        details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: delay }],
+      },
+    });
+    const err = normalizeProviderError({ message, status: 429 }, "gemini");
+    expect(err).toBeInstanceOf(RateLimitError);
+    if (err instanceof RateLimitError) expect(err.retryAfter).toBe(expected);
+    const withHeader = normalizeProviderError(
+      { message, status: 429, headers: { "retry-after": "42" } },
+      "gemini",
+    );
+    if (withHeader instanceof RateLimitError) expect(withHeader.retryAfter).toBe("42");
+  });
 
   it("recognizes context and content-filter errors without a status", () => {
     expect(

@@ -1,3 +1,5 @@
+import { applyEncodingFormat, resolveEncodingFormat } from "../embedding.js";
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonValue } from "../utils.js";
@@ -14,7 +16,6 @@ import { UnsupportedParameterError } from "../errors.js";
 import type {
   ChatCompletion,
   ChatCompletionChunk,
-  ChatMessage,
   CompletionParams,
   CompletionUsage,
   EmbeddingParams,
@@ -24,6 +25,7 @@ import type {
   ProviderMetadata,
   ProviderOptions,
   ToolCall,
+  ToolCallDelta,
 } from "../types.js";
 import {
   compactObject,
@@ -81,19 +83,12 @@ async function bodyText(body: SageMakerBody | undefined): Promise<string> {
 }
 
 function completionRequest(params: CompletionParams) {
-  let system: ChatMessage["content"] | undefined;
-  const messages: ChatMessage[] = [];
-  for (const message of params.messages) {
-    if (message.role === "system") system = message.content;
-    else messages.push(message);
-  }
-
   return compactObject({
     ...params.providerOptions,
-    max_tokens: params.maxTokens,
-    messages,
+    max_tokens: params.maxCompletionTokens ?? params.maxTokens,
+    messages: params.messages,
     stop: params.stop,
-    system,
+    ...includeWhen(params.stream === true, { stream: true, stream_options: params.streamOptions }),
     temperature: params.temperature,
     tool_choice: params.toolChoice,
     tools: params.tools,
@@ -149,11 +144,14 @@ function usage(value: JsonValue | undefined): CompletionUsage | undefined {
   if (Object.keys(raw).length === 0) return undefined;
   const completionTokens = Number(raw.completion_tokens ?? 0);
   const promptTokens = Number(raw.prompt_tokens ?? 0);
-  return {
-    completionTokens,
-    promptTokens,
-    totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
-  };
+  return withUsageDetails(
+    {
+      completionTokens,
+      promptTokens,
+      totalTokens: Number(raw.total_tokens ?? completionTokens + promptTokens),
+    },
+    raw,
+  );
 }
 
 function normalizeCompletion(value: JsonValue | undefined, model: string): ChatCompletion {
@@ -203,21 +201,10 @@ function normalizeCompletion(value: JsonValue | undefined, model: string): ChatC
   };
 }
 
-function normalizeChunk(
-  event: SageMakerPayloadPart,
-  model: string,
-): ChatCompletionChunk | undefined {
-  const bytes = event.PayloadPart?.Bytes;
-  if (bytes === undefined) return undefined;
-  let value: JsonObject;
-  try {
-    value = objectValue(JSON.parse(new TextDecoder().decode(bytes)));
-  } catch {
-    return undefined;
-  }
-
+function normalizeChunk(value: JsonObject, model: string): ChatCompletionChunk {
   let content: string | null | undefined;
   let reason: FinishReason = null;
+  let calls: ToolCallDelta[] | undefined;
   const token = objectValue(value.token);
   if (isString(token.text)) content = token.text;
   else if (value.outputs !== undefined) {
@@ -231,23 +218,47 @@ function normalizeChunk(
     const delta = objectValue(choice.delta);
     content = textValue(delta.content);
     reason = choice.finish_reason === undefined ? null : finishReason(choice.finish_reason);
+    if (Array.isArray(delta.tool_calls)) {
+      calls = delta.tool_calls.map((entry, index) => {
+        const call = objectValue(entry);
+        const fn = objectValue(call.function);
+        const functionDelta: NonNullable<ToolCallDelta["function"]> = {};
+        const normalized: ToolCallDelta = {
+          function: functionDelta,
+          index: isNumber(call.index) ? call.index : index,
+        };
+        if (isString(fn.arguments)) functionDelta.arguments = fn.arguments;
+        if (isString(fn.name)) functionDelta.name = fn.name;
+        if (isString(call.id)) normalized.id = call.id;
+        if (call.type === "function" || call.function !== undefined) normalized.type = "function";
+        return normalized;
+      });
+    }
   }
-  if (value.is_finished === true) reason = "stop";
+  if (value.is_finished === true && reason === null) reason = "stop";
 
   return {
-    choices: [
-      {
-        delta: { content: content ?? null, role: "assistant" },
-        finishReason: reason,
-        index: 0,
-      },
-    ],
-    created: unixTimestamp(),
-    id: `chatcmpl-${unixTimestamp()}`,
+    choices:
+      Array.isArray(value.choices) && value.choices.length === 0
+        ? []
+        : [
+            {
+              delta: {
+                content: content ?? null,
+                role: "assistant",
+                ...includeWhen(calls !== undefined, { toolCalls: calls }),
+              },
+              finishReason: reason,
+              index: 0,
+            },
+          ],
+    created: isNumber(value.created) ? value.created : unixTimestamp(),
+    id: isString(value.id) ? value.id : `chatcmpl-${unixTimestamp()}`,
     model,
     object: "chat.completion.chunk",
     provider: "sagemaker",
-    raw: event,
+    raw: value,
+    ...includeWhen(usage(value.usage) !== undefined, { usage: usage(value.usage) }),
   };
 }
 
@@ -255,10 +266,58 @@ async function* normalizeStream(
   body: AsyncIterable<SageMakerPayloadPart>,
   model: string,
 ): AsyncIterable<ChatCompletionChunk> {
-  for await (const event of iterateClosing(body)) {
-    const chunk = normalizeChunk(event, model);
-    if (chunk !== undefined) yield chunk;
+  const decoder = new TextDecoder();
+  const maxBytes = 1024 * 1024;
+  let pending = "";
+  function* consume(): Iterable<JsonObject> {
+    for (;;) {
+      pending = pending.trimStart();
+      if (pending.length === 0 || "data:".startsWith(pending)) return;
+      if (pending.startsWith("data:")) pending = pending.slice(5).trimStart();
+      if (pending.length === 0) return;
+      if (!pending.startsWith("{")) {
+        const newline = pending.indexOf("\n");
+        pending = newline < 0 ? "" : pending.slice(newline + 1);
+        continue;
+      }
+      let depth = 0,
+        quoted = false,
+        escaped = false,
+        end = -1;
+      for (let index = 0; index < pending.length; index++) {
+        const char = pending[index];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (char === "\\") escaped = true;
+          else if (char === '"') quoted = false;
+        } else if (char === '"') quoted = true;
+        else if (char === "{") depth++;
+        else if (char === "}" && --depth === 0) {
+          end = index + 1;
+          break;
+        }
+      }
+      const record = end < 0 ? pending : pending.slice(0, end);
+      if (Buffer.byteLength(record) > maxBytes)
+        throw new TypeError("SageMaker stream message exceeds 1048576 bytes");
+      if (end < 0) return;
+      pending = pending.slice(end);
+      try {
+        const value: unknown = JSON.parse(record);
+        if (isObject(value) && !Array.isArray(value)) yield parseJsonObject(value);
+      } catch {
+        // Ignore malformed standalone records from custom inference containers.
+      }
+    }
   }
+  for await (const event of iterateClosing(body)) {
+    const bytes = event.PayloadPart?.Bytes;
+    if (bytes === undefined) continue;
+    pending += decoder.decode(bytes, { stream: true });
+    for (const value of consume()) yield normalizeChunk(value, model);
+  }
+  pending += decoder.decode();
+  for (const value of consume()) yield normalizeChunk(value, model);
 }
 
 /** Experimental adapter for arbitrary AWS SageMaker inference endpoints. */
@@ -270,7 +329,12 @@ export class SageMakerProvider extends BaseProvider {
     if (options.maxRetries !== undefined) rejectMaxRetries("sagemaker");
     super(options);
     const apiBase = options.apiBase ?? getEnvironmentVariable("SAGEMAKER_ENDPOINT_URL");
-    this.client = client ?? createSageMakerClient(options);
+    const resolved = client ?? createSageMakerClient(options);
+    this.client = resolved;
+    if (client === undefined && resolved instanceof SageMakerRuntimeClient)
+      this.ownResource(resolved, () => {
+        resolved.destroy();
+      });
     this.metadata = completeProviderMetadata({
       capabilities: { ...sagemakerCapabilities },
       documentationUrl: "https://aws.amazon.com/sagemaker/",
@@ -340,13 +404,18 @@ export class SageMakerProvider extends BaseProvider {
     }
 
     return this.execute(async () => {
+      const { encodingFormat, providerOptions } = resolveEncodingFormat(
+        params.encodingFormat,
+        params.providerOptions,
+        "sagemaker",
+      );
       const data: EmbeddingResponse["data"] = [];
       let totalTokens = 0;
       for (const [index, input] of inputs.entries()) {
         const request = compactObject({
           dimensions: params.dimensions,
           inputs: input,
-          ...params.providerOptions,
+          ...providerOptions,
         });
         // SAFETY: The provider contract establishes the asserted representation at this boundary.
         const output = (await this.client.send(
@@ -356,10 +425,12 @@ export class SageMakerProvider extends BaseProvider {
             EndpointName: params.model,
           }),
         )) as { Body?: SageMakerBody };
-        const response = objectValue(
-          parseJsonValue(JSON.parse(await bodyText(output.Body)), "SageMaker embedding response"),
+        const raw = parseJsonValue(
+          JSON.parse(await bodyText(output.Body)),
+          "SageMaker embedding response",
         );
-        const rawEmbedding = response.embeddings ?? response.embedding ?? response;
+        const response = Array.isArray(raw) ? {} : objectValue(raw);
+        const rawEmbedding = response.embeddings ?? response.embedding ?? raw;
         const embedding =
           Array.isArray(rawEmbedding) && Array.isArray(rawEmbedding[0])
             ? rawEmbedding[0]
@@ -373,13 +444,16 @@ export class SageMakerProvider extends BaseProvider {
           rawUsage.prompt_tokens ?? input.trim().split(/\s+/u).filter(Boolean).length,
         );
       }
-      return {
-        data,
-        model: params.model,
-        object: "list",
-        provider: "sagemaker",
-        usage: { promptTokens: totalTokens, totalTokens },
-      };
+      return applyEncodingFormat(
+        {
+          data,
+          model: params.model,
+          object: "list",
+          provider: "sagemaker",
+          usage: { promptTokens: totalTokens, totalTokens },
+        },
+        encodingFormat,
+      );
     });
   }
 }

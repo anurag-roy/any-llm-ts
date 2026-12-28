@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AnyLLM,
   AuthenticationError,
   BatchNotCompleteError,
   MissingApiKeyError,
@@ -110,6 +111,100 @@ afterEach(() => {
   delete process.env.AZURE_OPENAI_API_KEY;
   delete process.env.AZURE_OPENAI_ENDPOINT;
   delete process.env.OPENAI_API_VERSION;
+});
+
+describe("OpenAI-compatible terminal stream guarantees", () => {
+  const payload = { created: 1, id: "test", model: "model" };
+  const params = {
+    messages: [{ content: "hello", role: "user" as const }],
+    model: "model",
+    stream: true as const,
+  };
+  function mockStream(...chunks: unknown[]) {
+    async function* stream() {
+      yield* chunks;
+    }
+    return new OpenAIProvider(
+      config,
+      { apiKey: "test" },
+      fakeClient({
+        chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } },
+      }),
+    );
+  }
+
+  it("rejects incomplete multi-choice streams after yielding received chunks", async () => {
+    const provider = mockStream(
+      {
+        ...payload,
+        choices: [
+          { index: 0, delta: { content: "a" }, finish_reason: "stop" },
+          { index: 1, delta: { content: "b" }, finish_reason: null },
+        ],
+      },
+      {
+        ...payload,
+        choices: [],
+        usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.next()).rejects.toThrow(/finish_reason.*1/u);
+  });
+
+  it("does not reopen a completed choice on trailing usage", async () => {
+    const provider = mockStream(
+      { ...payload, choices: [{ index: 0, delta: { content: "a" }, finish_reason: null }] },
+      { ...payload, choices: [{ index: 0, finish_reason: "stop" }] },
+      {
+        ...payload,
+        choices: [{ index: 0, delta: {}, finish_reason: null }],
+        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+      },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const values = [];
+    for await (const chunk of result) values.push(chunk);
+    expect(values).toMatchObject([
+      { choices: [{ delta: { content: "a" } }] },
+      { choices: [{ finishReason: "stop" }] },
+      { usage: { totalTokens: 2 } },
+    ]);
+  });
+
+  it("normalizes error payloads instead of yielding empty choices", async () => {
+    const provider = mockStream(
+      { ...payload, choices: [{ index: 0, delta: { content: "start" } }] },
+      { error: { message: "slow down", code: 429 } },
+    );
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.next()).rejects.toMatchObject({
+      message: "slow down",
+      name: "RateLimitError",
+      statusCode: 429,
+      provider: "test-openai",
+    });
+  });
+
+  it("allows consumers to stop reading a partial stream", async () => {
+    const provider = mockStream({
+      ...payload,
+      choices: [{ index: 0, delta: { content: "start" } }],
+    });
+    const result = await provider.completion(params);
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const iterator = result[Symbol.asyncIterator]();
+    expect((await iterator.next()).done).toBe(false);
+    await expect(iterator.return?.()).resolves.toMatchObject({ done: true });
+  });
 });
 
 describe("OpenAI-compatible provider", () => {
@@ -1570,4 +1665,55 @@ describe("per-instance unified exceptions", () => {
     expect(body).not.toContain("extra_content");
     expect(create.mock.calls[0]?.[0].messages[0]).toEqual({ content: "Be brief.", role: "system" });
   });
+});
+
+it.each(["sambanova", "together", "lmstudio"])(
+  "encodes local float vectors for %s without forwarding encoding_format",
+  async (name) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({
+        data: [{ embedding: [1, 2], index: 0, object: "embedding" }],
+        model: "embed",
+        object: "list",
+        usage: { prompt_tokens: 2, total_tokens: 2 },
+      }),
+    );
+    const provider = AnyLLM.create(name, {
+      apiKey: "test",
+      clientOptions: { fetch },
+      maxRetries: 0,
+    });
+    const encoded = await provider.embedding({
+      model: "embed",
+      input: "hi",
+      encodingFormat: "base64",
+      providerOptions: { encoding_format: "base64" },
+    });
+    expect(encoded.data[0]?.embedding).toBe("AACAPwAAAEA=");
+    const requestBody = fetch.mock.calls[0]?.[1]?.body;
+    if (!isString(requestBody)) throw new TypeError("expected JSON body");
+    expect(JSON.parse(requestBody)).not.toHaveProperty("encoding_format");
+    const plain = await provider.embedding({
+      model: "embed",
+      input: "hi",
+      encodingFormat: "float",
+    });
+    expect(plain.data[0]?.embedding).toEqual([1, 2]);
+  },
+);
+
+it("reports successful non-JSON bodies as provider errors", async () => {
+  const provider = new OpenAIProvider(config, {
+    apiKey: "test",
+    clientOptions: {
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          new Response("<html>proxy error</html>", { headers: { "content-type": "text/html" } }),
+        ),
+    },
+  });
+  await expect(
+    provider.completion({ model: "model", messages: [{ role: "user", content: "hi" }] }),
+  ).rejects.toBeInstanceOf(ProviderError);
 });

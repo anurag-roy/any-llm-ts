@@ -261,16 +261,19 @@ describe("Gemini Interactions Responses provider", () => {
     if (!(Symbol.asyncIterator in response)) {
       expect(response.output_text).toBe("Hello");
     }
-    expect(create).toHaveBeenCalledWith({
-      api_version: "v1beta",
-      extra_headers: { "x-request-id": "request-123" },
-      extra_query: { trace: "enabled" },
-      generation_config: { max_output_tokens: 32 },
-      input: "Hello",
-      model: "gemini-3.8-flash",
-      system_instruction: "Be concise.",
-      timeout: 1.5,
-    });
+    expect(create).toHaveBeenCalledWith(
+      {
+        api_version: "v1beta",
+        extra_headers: { "x-request-id": "request-123" },
+        extra_query: { trace: "enabled" },
+        generation_config: { max_output_tokens: 32 },
+        input: "Hello",
+        model: "gemini-3.8-flash",
+        system_instruction: "Be concise.",
+        timeout: 1.5,
+      },
+      { fetchOptions: { redirect: "error" } },
+    );
   });
 
   it("follows the client's configured Interactions API version", async () => {
@@ -453,4 +456,19 @@ describe("Gemini Interactions Responses streaming", () => {
     expect(collected.at(-1)?.type).toBe("response.completed");
     expect(closed).toBe(true);
   });
+});
+
+it("omits unknown cache reads from serialized usage but preserves explicit zero", () => {
+  const missing = convertInteractionToResponse(
+    interaction({ usage: { total_input_tokens: 5, total_output_tokens: 2 } }),
+  );
+  const zero = convertInteractionToResponse(
+    interaction({
+      usage: { total_input_tokens: 5, total_output_tokens: 2, total_cached_tokens: 0 },
+    }),
+  );
+  expect(JSON.parse(JSON.stringify(missing.usage)).input_tokens_details).not.toHaveProperty(
+    "cached_tokens",
+  );
+  expect(JSON.parse(JSON.stringify(zero.usage)).input_tokens_details.cached_tokens).toBe(0);
 });

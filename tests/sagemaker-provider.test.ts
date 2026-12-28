@@ -43,14 +43,21 @@ describe("SageMaker provider", () => {
         ],
         created: 123,
         id: "chatcmpl-1",
-        usage: { completion_tokens: 3, prompt_tokens: 5, total_tokens: 8 },
+        usage: {
+          completion_tokens: 3,
+          prompt_tokens: 5,
+          total_tokens: 8,
+          prompt_tokens_details: { cached_tokens: 0 },
+          completion_tokens_details: { reasoning_tokens: 1 },
+        },
       }),
     });
     const provider = new SageMakerProvider({}, fakeClient(send));
 
     await expect(
       provider.completion({
-        maxTokens: 64,
+        maxCompletionTokens: 64,
+        maxTokens: 32,
         messages: [
           { content: "Be concise", role: "system" },
           { content: "Hello", role: "user" },
@@ -77,7 +84,13 @@ describe("SageMaker provider", () => {
       id: "chatcmpl-1",
       model: "chat-endpoint",
       provider: "sagemaker",
-      usage: { completionTokens: 3, promptTokens: 5, totalTokens: 8 },
+      usage: {
+        completionTokens: 3,
+        promptTokens: 5,
+        totalTokens: 8,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
 
     const command = send.mock.calls[0]?.[0];
@@ -89,9 +102,11 @@ describe("SageMaker provider", () => {
     expect(JSON.parse(new TextDecoder().decode(command.input.Body))).toEqual({
       custom: true,
       max_tokens: 64,
-      messages: [{ content: "Hello", role: "user" }],
+      messages: [
+        { content: "Be concise", role: "system" },
+        { content: "Hello", role: "user" },
+      ],
       stop: ["done"],
-      system: "Be concise",
       temperature: 0,
       tool_choice: "auto",
       tools: [{ function: { name: "weather" }, type: "function" }],
@@ -147,12 +162,97 @@ describe("SageMaker provider", () => {
       const chunks = [];
       for await (const chunk of result) chunks.push(chunk);
       expect(chunks.map((chunk) => chunk.choices[0])).toMatchObject([
-        { delta: { content: null }, finishReason: null },
         { delta: { content: "Hi" }, finishReason: null },
         { delta: { content: "!" }, finishReason: "length" },
         { delta: { content: null }, finishReason: "stop" },
       ]);
     }
+  });
+
+  it("preserves tool call deltas, provider identity and explicit terminal reasons", async () => {
+    async function* body() {
+      yield {
+        PayloadPart: {
+          Bytes: jsonBody({
+            id: "completion",
+            created: 123,
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    { index: 2, id: "call", function: { name: "lookup", arguments: "{" } },
+                  ],
+                },
+              },
+            ],
+          }),
+        },
+      };
+      yield {
+        PayloadPart: {
+          Bytes: jsonBody({
+            id: "completion",
+            created: 123,
+            is_finished: true,
+            choices: [
+              {
+                delta: { tool_calls: [{ index: 2, function: { arguments: "}" } }] },
+                finish_reason: "tool_calls",
+              },
+            ],
+          }),
+        },
+      };
+    }
+    const provider = new SageMakerProvider(
+      {},
+      fakeClient(vi.fn().mockResolvedValue({ Body: body() })),
+    );
+    const result = await provider.completion({
+      messages: [{ content: "hello", role: "user" }],
+      model: "model",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const chunks = [];
+    for await (const chunk of result) chunks.push(chunk);
+    expect(chunks).toMatchObject([
+      {
+        id: "completion",
+        created: 123,
+        choices: [
+          {
+            delta: {
+              toolCalls: [{ index: 2, id: "call", function: { name: "lookup", arguments: "{" } }],
+            },
+            finishReason: null,
+          },
+        ],
+      },
+      {
+        id: "completion",
+        created: 123,
+        choices: [
+          {
+            delta: { toolCalls: [{ index: 2, function: { arguments: "}" } }] },
+            finishReason: "tool_calls",
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("encodes SageMaker embeddings as little-endian float32 base64 locally", async () => {
+    const send = vi.fn().mockResolvedValue({ Body: JSON.stringify({ embedding: [1, 2] }) });
+    const result = await new SageMakerProvider({}, fakeClient(send)).embedding({
+      model: "endpoint",
+      input: "hello",
+      providerOptions: { encoding_format: "base64" },
+    });
+    expect(result.data[0]?.embedding).toBe("AACAPwAAAEA=");
+    expect(
+      JSON.parse(new TextDecoder().decode(send.mock.calls[0]?.[0].input.Body)),
+    ).not.toHaveProperty("encoding_format");
   });
 
   it("invokes embeddings once per input and normalizes response variants", async () => {
@@ -237,5 +337,51 @@ describe("SageMaker provider", () => {
       name: "sagemaker",
       requiresApiKey: false,
     });
+  });
+});
+
+it("accepts bare TEI list-of-vectors and falls back to input word count", async () => {
+  const send = vi.fn().mockResolvedValue({ Body: JSON.stringify([[0.25, 0.5]]) });
+  const result = await new SageMakerProvider({}, fakeClient(send)).embedding({
+    model: "tei",
+    input: "hello world",
+  });
+  expect(result).toMatchObject({
+    data: [{ index: 0, embedding: [0.25, 0.5] }],
+    usage: { promptTokens: 2, totalTokens: 2 },
+  });
+});
+
+it("parses split UTF-8 SSE records and usage-only final frames", async () => {
+  const bytes = new TextEncoder().encode(
+    'data: {"token":{"text":"🙂"}}\n\ndata: {"is_finished":true}\n' +
+      'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\ndata: [DONE]\n',
+  );
+  const offset = bytes.indexOf(240) + 2;
+  async function* body() {
+    yield { PayloadPart: { Bytes: bytes.slice(0, offset) } };
+    yield { PayloadPart: { Bytes: bytes.slice(offset) } };
+  }
+  const send = vi.fn().mockResolvedValue({ Body: body() });
+  const provider = new SageMakerProvider({}, fakeClient(send));
+  const stream = await provider.completion({
+    model: "endpoint",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+    streamOptions: { include_usage: true },
+  });
+  expect(JSON.parse(new TextDecoder().decode(send.mock.calls[0]?.[0].input.Body))).toMatchObject({
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  if (!(Symbol.asyncIterator in stream)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  expect(chunks).toHaveLength(3);
+  expect(chunks[0]?.choices[0]?.delta.content).toBe("🙂");
+  expect(chunks[1]?.choices[0]?.finishReason).toBe("stop");
+  expect(chunks[2]).toMatchObject({
+    choices: [],
+    usage: { promptTokens: 3, completionTokens: 1, totalTokens: 4 },
   });
 });

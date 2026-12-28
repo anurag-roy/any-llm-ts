@@ -458,3 +458,133 @@ describe("Mistral speech", () => {
     expect(complete.mock.calls[0]?.[0]).toMatchObject({ stream: false });
   });
 });
+
+it("replays normalized reasoning as a Mistral thinking content chunk", async () => {
+  const create = vi.fn().mockResolvedValue({
+    choices: [{ finish_reason: "stop", index: 0, message: { role: "assistant", content: "ok" } }],
+    created: 1,
+    id: "chat",
+    model: "mistral",
+  });
+  const provider = new MistralProvider({ apiKey: "secret" });
+  Object.defineProperty(provider, "client", { value: { chat: { completions: { create } } } });
+  await AnyLLM.fromProvider(provider).completion({
+    model: "mistral",
+    messages: [
+      { role: "user", content: "hi" },
+      {
+        role: "assistant",
+        content: "answer",
+        reasoning: "prior trace",
+        extraContent: { mistral: { signature: "sig" } },
+      },
+      { role: "user", content: "continue" },
+    ],
+  });
+  const wire = create.mock.calls[0]?.[0].messages[1];
+  expect(wire).toEqual({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: [{ type: "text", text: "prior trace" }], signature: "sig" },
+      { type: "text", text: "answer" },
+    ],
+  });
+});
+
+it("uses Mistral random_seed, Large 4 effort, usage service tier and narrowly retries rejected sampling", async () => {
+  const create = vi
+    .fn()
+    .mockRejectedValueOnce({
+      status: 400,
+      error: { message: "temperature is controlled by reasoning_effort for this model" },
+    })
+    .mockResolvedValue({
+      choices: [{ finish_reason: "stop", index: 0, message: { content: "ok", role: "assistant" } }],
+      id: "m",
+      created: 1,
+      model: "mistral-large-4",
+      usage: { prompt_tokens: 2, completion_tokens: 1, total_tokens: 3, service_tier: "priority" },
+    });
+  const provider = new MistralProvider({ apiKey: "test" });
+  Object.defineProperty(provider, "client", { value: { chat: { completions: { create } } } });
+  const result = await provider.completion({
+    model: "mistral-large-4",
+    messages: [{ role: "user", content: "hi" }],
+    temperature: 0.3,
+    reasoningEffort: "medium",
+    seed: 0,
+  });
+  expect(result).toMatchObject({ serviceTier: "priority" });
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0]?.[0]).toMatchObject({
+    random_seed: 0,
+    temperature: 0.3,
+    reasoning_effort: "medium",
+  });
+  expect(create.mock.calls[0]?.[0]).not.toHaveProperty("seed");
+  expect(create.mock.calls[1]?.[0]).not.toHaveProperty("temperature");
+  await provider.completion({
+    model: "mistral-large-4",
+    messages: [{ role: "user", content: "hi" }],
+    reasoningEffort: "none",
+  });
+  expect(create.mock.calls[2]?.[0]).toMatchObject({ reasoning_effort: "low" });
+  await provider.completion({
+    model: "mistral-small",
+    messages: [{ role: "user", content: "hi" }],
+    reasoningEffort: "low",
+  });
+  expect(create.mock.calls[3]?.[0]).toMatchObject({ reasoning_effort: "high" });
+});
+it("keeps streamed hosted Mistral argument fragments", async () => {
+  async function* stream() {
+    yield {
+      id: "c",
+      model: "m",
+      created: 1,
+      choices: [
+        {
+          index: 0,
+          delta: {
+            tool_calls: [{ id: "call", index: 0, function: { name: "lookup", arguments: "{" } }],
+          },
+          finish_reason: null,
+        },
+      ],
+    };
+    yield {
+      id: "c",
+      model: "m",
+      created: 1,
+      choices: [
+        {
+          index: 0,
+          delta: { tool_calls: [{ id: "", index: 0, function: { name: "", arguments: "}" } }] },
+          finish_reason: "tool_calls",
+        },
+      ],
+      usage: { service_tier: "priority", prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    };
+  }
+  const provider = new MistralProvider({ apiKey: "test" });
+  Object.defineProperty(provider, "client", {
+    value: { chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } } },
+  });
+  const result = await provider.completion({
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of result) chunks.push(chunk);
+  expect(chunks[0]?.choices[0]?.delta.toolCalls?.[0]).toMatchObject({
+    id: "call",
+    function: { name: "lookup", arguments: "{" },
+  });
+  expect(chunks[1]?.choices[0]?.delta.toolCalls?.[0]).toEqual({
+    index: 0,
+    function: { arguments: "}" },
+  });
+  expect(chunks[1]?.serviceTier).toBe("priority");
+});

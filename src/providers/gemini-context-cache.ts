@@ -10,6 +10,7 @@ import {
 import type { ChatMessage, CompletionUsage, JsonObject, JsonValue } from "../types.js";
 import {
   closeAsyncIterableQuietly,
+  includeWhen,
   isFunction,
   isJsonObject,
   isJsonValue,
@@ -460,6 +461,8 @@ export function reportCacheWrite(
   const written = Math.min(cacheUse.cacheWriteTokens, usage.promptTokens);
   const details = usage.promptTokensDetails;
   const read = details?.cachedTokens;
+  const cachedTokens = Math.max((read ?? 0) - written, 0);
+  const cachedAudio = details?.cachedAudioTokens;
   const longTtl = cacheUse.ttlSeconds === LONG_TTL_SECONDS;
   usage.promptTokensDetails = {
     ...details,
@@ -468,7 +471,10 @@ export function reportCacheWrite(
       ephemeral5mInputTokens: longTtl ? 0 : written,
     },
     cacheWriteTokens: written,
-    cachedTokens: Math.max((read ?? 0) - written, 0),
+    cachedTokens,
+    ...includeWhen(cachedAudio !== undefined, {
+      cachedAudioTokens: Math.min(cachedAudio ?? 0, cachedTokens),
+    }),
   };
 }
 

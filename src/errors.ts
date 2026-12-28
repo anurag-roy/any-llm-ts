@@ -1,4 +1,4 @@
-import { isNumber, isObject, isString } from "./utils.js";
+import { isJsonObject, isNumber, isObject, isString } from "./utils.js";
 import type { ParsedChatCompletion } from "./types.js";
 
 interface AnyLLMErrorOptions {
@@ -141,6 +141,8 @@ export class BatchNotCompleteError extends AnyLLMError {
 type RetryAfterHeaderName = "retry-after" | "Retry-After" | "retry-after-ms" | "Retry-After-Ms";
 
 interface ErrorRecord {
+  $metadata?: { httpStatusCode?: number };
+  name?: string;
   "Retry-After"?: string | number;
   "Retry-After-Ms"?: string | number;
   "retry-after"?: string | number;
@@ -211,11 +213,34 @@ function millisecondsToSeconds(value: string): string | undefined {
   return String(milliseconds / 1000);
 }
 
-function retryAfterHint(record: ErrorRecord | undefined): string | undefined {
+// The JavaScript Google Gen AI SDK serializes its JSON error body into ApiError.message.
+function googleRetryDelay(record: ErrorRecord | undefined): string | undefined {
+  if (!isString(record?.message)) return undefined;
+  try {
+    // SAFETY: The JSON value is validated before any fields are used.
+    const body = JSON.parse(record.message) as unknown;
+    if (!isJsonObject(body) || !isJsonObject(body.error) || !Array.isArray(body.error.details))
+      return undefined;
+    for (const detail of body.error.details) {
+      if (!isJsonObject(detail) || detail["@type"] !== "type.googleapis.com/google.rpc.RetryInfo")
+        continue;
+      if (!isString(detail.retryDelay) || !/^\d+(?:\.\d{1,9})?s$/u.test(detail.retryDelay))
+        continue;
+      const seconds = Number(detail.retryDelay.slice(0, -1));
+      if (Number.isFinite(seconds) && seconds <= 315_576_000_000) return String(seconds);
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function retryAfterHint(record: ErrorRecord | undefined, provider: string): string | undefined {
   const retryAfter = headerValue(record, ["retry-after", "Retry-After"]);
   if (retryAfter !== undefined && retryAfter.length > 0) return retryAfter;
   const retryAfterMs = headerValue(record, ["retry-after-ms", "Retry-After-Ms"]);
-  return retryAfterMs === undefined ? undefined : millisecondsToSeconds(retryAfterMs);
+  if (retryAfterMs !== undefined) return millisecondsToSeconds(retryAfterMs);
+  return provider === "gemini" || provider === "vertexai" ? googleRetryDelay(record) : undefined;
 }
 
 export function normalizeProviderError(
@@ -230,13 +255,18 @@ export function normalizeProviderError(
   const record = asRecord(cause);
   const nested = asRecord(record?.error);
   const response = asRecord(record?.response);
+  const aws = provider === "bedrock" || provider === "sagemaker";
   const statusCode =
     numberValue(record?.status) ??
     numberValue(record?.statusCode) ??
     numberValue(nested?.status) ??
     numberValue(response?.statusCode) ??
-    numberValue(response?.status);
-  const code = stringValue(nested?.code) ?? stringValue(record?.code);
+    numberValue(response?.status) ??
+    (aws ? numberValue(record?.$metadata?.httpStatusCode) : undefined);
+  const code =
+    stringValue(nested?.code) ??
+    stringValue(record?.code) ??
+    (aws ? stringValue(record?.name) : undefined);
   const param = stringValue(nested?.param) ?? stringValue(record?.param);
   const errorType = stringValue(nested?.type) ?? stringValue(record?.type);
   const message =
@@ -260,8 +290,8 @@ export function normalizeProviderError(
       ? new ProviderFileNotFoundError(message, options)
       : new ModelNotFoundError(message, options);
   }
-  if (statusCode === 429) {
-    const retryAfter = retryAfterHint(record);
+  if (statusCode === 429 || (aws && statusCode === undefined && code === "ThrottlingException")) {
+    const retryAfter = retryAfterHint(record, provider);
     return new RateLimitError(
       message,
       retryAfter === undefined ? options : { ...options, retryAfter },

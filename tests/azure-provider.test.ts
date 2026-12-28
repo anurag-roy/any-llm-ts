@@ -31,6 +31,34 @@ afterEach(() => {
 });
 
 describe("Azure AI inference provider", () => {
+  it("refuses a cross-origin Azure SDK redirect even when client options allow it", async () => {
+    const observed: string[] = [];
+    // Use the real SDK pipeline with a fake terminal HTTP client, not a live endpoint.
+    const sendRequest = vi.fn(
+      async (request: {
+        url: string;
+        headers: { get(name: string): string | undefined; set(name: string, value: string): void };
+      }) => {
+        observed.push(request.url);
+        expect(request.headers.get("api-key")).toBe("fake-key");
+        request.headers.set("location", "https://untrusted.test/next");
+        request.headers.set("content-type", "application/json");
+        return { request, status: 307, headers: request.headers, bodyAsText: "{}" };
+      },
+    );
+    const provider = new AzureProvider({
+      apiBase: "https://provider.test",
+      apiKey: "fake-key",
+      clientOptions: {
+        httpClient: { sendRequest },
+        redirectOptions: { allowCrossOriginRedirects: true },
+      },
+    });
+    await expect(provider.listModels()).rejects.toBeDefined();
+    expect(observed).toHaveLength(1);
+    expect(observed[0]).toContain("https://provider.test");
+  });
+
   it("requires an endpoint and either a key or token credential", () => {
     expect(() => new AzureProvider({ apiKey: "key" })).toThrow(/requires apiBase/u);
     expect(
@@ -72,7 +100,13 @@ describe("Azure AI inference provider", () => {
       created: 1_700_000_000,
       id: "azure-completion",
       model: "model-deployment",
-      usage: { completion_tokens: 3, prompt_tokens: 5, total_tokens: 8 },
+      usage: {
+        completion_tokens: 3,
+        prompt_tokens: 5,
+        total_tokens: 8,
+        prompt_tokens_details: { cached_tokens: 0 },
+        completion_tokens_details: { reasoning_tokens: 1 },
+      },
     });
     const provider = new AzureProvider({}, fakeAzure(complete));
 
@@ -139,7 +173,13 @@ describe("Azure AI inference provider", () => {
       ],
       id: "azure-completion",
       provider: "azure",
-      usage: { completionTokens: 3, promptTokens: 5, totalTokens: 8 },
+      usage: {
+        completionTokens: 3,
+        promptTokens: 5,
+        totalTokens: 8,
+        promptTokensDetails: { cachedTokens: 0 },
+        completionTokensDetails: { reasoningTokens: 1 },
+      },
     });
   });
 
@@ -257,6 +297,40 @@ describe("Azure AI inference provider", () => {
         usage: { totalTokens: 5 },
       },
     ]);
+  });
+
+  it("keeps separate tool indexes when Azure omits wire indexes", async () => {
+    const complete = vi.fn().mockResolvedValue(
+      events(
+        ...[
+          { id: "first", function: { arguments: "{", name: "lookup" } },
+          { function: { arguments: "}" } },
+          { id: "second", function: { arguments: "{", name: "lookup" } },
+          { function: { arguments: "}" } },
+          { id: "first", function: { arguments: " " } },
+          { index: 4, id: "explicit", function: { arguments: "{}" } },
+        ].map((call, index) => ({
+          choices: [
+            {
+              index: 0,
+              delta: { tool_calls: [call] },
+              finish_reason: index === 5 ? "tool_calls" : null,
+            },
+          ],
+          id: "stream",
+        })),
+      ),
+    );
+    const provider = new AzureProvider({}, fakeAzure(complete));
+    const stream = await provider.completion({
+      messages: [{ content: "Hi", role: "user" }],
+      model: "model",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new Error("Expected stream");
+    const indexes = [];
+    for await (const chunk of stream) indexes.push(chunk.choices[0]?.delta.toolCalls?.[0]?.index);
+    expect(indexes).toEqual([0, 0, 1, 1, 0, 4]);
   });
 
   it("keeps finish_reason on a streamed chunk whose delta is empty", async () => {

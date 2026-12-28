@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { includeWhen } from "../utils.js";
 import { parseJsonObject } from "../utils.js";
 import type { JsonObject } from "../types.js";
@@ -16,6 +17,7 @@ import type {
   ProviderOptions,
 } from "../types.js";
 import { getEnvironmentVariable, mapAsyncIterable } from "../utils.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { OpenAIProvider } from "./openai.js";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -207,6 +209,9 @@ export class HuggingFaceProvider extends OpenAIProvider {
     }
     const request = this.completionRequest(params);
     delete request.parallel_tool_calls;
+    if (request.reasoning_effort === "none") {
+      delete request.reasoning_effort;
+    }
     if ("max_completion_tokens" in request) {
       Object.assign(request, { max_tokens: request.max_completion_tokens });
       delete request.max_completion_tokens;
@@ -214,10 +219,18 @@ export class HuggingFaceProvider extends OpenAIProvider {
     if (params.stream === true) {
       // SAFETY: completionRequest produces the Hugging Face chat request fields for this endpoint.
       const stream = this.inference.chatCompletionStream(request as never);
+      let streamId: string | undefined;
       return Promise.resolve(
         this.protectStream(
-          mapAsyncIterable(stream, (chunk) =>
-            this.normalizeChunk(parseJsonObject(chunk, "Hugging Face completion chunk")),
+          requireFinishedChoices(
+            mapAsyncIterable(stream, (chunk) => {
+              const normalized = this.normalizeChunk(
+                parseJsonObject(chunk, "Hugging Face completion chunk"),
+              );
+              streamId ??= normalized.id.length > 0 ? normalized.id : `chatcmpl-${randomUUID()}`;
+              return { ...normalized, id: streamId };
+            }),
+            this.metadata.name,
           ),
         ),
       );

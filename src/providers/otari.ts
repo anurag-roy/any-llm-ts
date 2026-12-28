@@ -1,3 +1,6 @@
+import { hasEmbeddingContentParts } from "../embedding.js";
+import { withoutBridgedThinkingSignatures } from "../messages-compat.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { includeWhen } from "../utils.js";
 import type { JsonPrimitive, JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonValue, parseOptionalJsonObject } from "../utils.js";
@@ -15,6 +18,7 @@ import {
   ModelNotFoundError,
   ProviderError,
   RateLimitError,
+  UnsupportedParameterError,
 } from "../errors.js";
 import type { AnyLLMError } from "../errors.js";
 import { normalizeMessagesContainer } from "../messages-compat.js";
@@ -599,7 +603,10 @@ export class OtariProvider extends OpenAIProvider {
       });
       if (isAsyncIterable(response)) {
         return this.protectStream(
-          mapAsyncIterable(response, (chunk) => this.normalizeChunk(chunk)),
+          requireFinishedChoices(
+            mapAsyncIterable(response, (chunk) => this.normalizeChunk(chunk)),
+            "otari",
+          ),
         );
       }
       return this.normalizeCompletion(response);
@@ -662,6 +669,7 @@ export class OtariProvider extends OpenAIProvider {
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
     return this.execute(async () => {
       const { providerOptions, ...request } = params;
+      request.messages = withoutBridgedThinkingSignatures(request.messages);
       if (request.outputFormat !== undefined) {
         request.outputFormat = normalizeOutputConfig(request.outputFormat);
       }
@@ -703,6 +711,8 @@ export class OtariProvider extends OpenAIProvider {
   }
 
   override embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    if (hasEmbeddingContentParts(params.input))
+      return Promise.reject(new UnsupportedParameterError("multimodal embedding input", "otari"));
     return this.execute(async () => {
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
       const response = (await this.otari.embedding({

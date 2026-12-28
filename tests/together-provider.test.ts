@@ -155,7 +155,9 @@ describe("Together provider", () => {
       model: "embed-a",
       usage: { prompt_tokens: 2, total_tokens: 2 },
     });
-    const provider = new TogetherProvider({ apiKey: "secret" }, client({ embeddings: { create } }));
+    const sdk = client();
+    Object.defineProperty(sdk, "post", { value: create });
+    const provider = new TogetherProvider({ apiKey: "secret" }, sdk);
     await expect(provider.embedding({ input: "hello", model: "embed-a" })).resolves.toMatchObject({
       data: [{ embedding: [0.1, 0.2], index: 0 }],
       provider: "together",

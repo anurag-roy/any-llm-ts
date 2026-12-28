@@ -634,6 +634,40 @@ describe("Bedrock native Messages", () => {
     });
   });
 
+  it("carries ephemeral Messages cache marks through the Ergo Converse bridge", async () => {
+    const send = vi.fn(async (command: ConverseCommand) => {
+      expect(command.input.messages).toEqual([
+        { role: "user", content: [{ text: "hi" }, { cachePoint: { type: "default" } }] },
+      ]);
+      expect(command.input.additionalModelRequestFields).toEqual({
+        reasoning: { effort: "low", summary: "auto" },
+      });
+      expect(command.input.outputConfig?.textFormat?.type).toBe("json_schema");
+      return {
+        output: { message: { role: "assistant", content: [{ text: '{"answer":"ok"}' }] } },
+        stopReason: "end_turn",
+      };
+    });
+    await provider(send).messages({
+      model: "amazon.ergo-1:0",
+      maxTokens: 64,
+      messages: [
+        {
+          role: "user",
+          content: [{ type: "text", text: "hi", cacheControl: { type: "ephemeral", ttl: "1h" } }],
+        },
+      ],
+      outputFormat: {
+        effort: "low",
+        format: {
+          type: "json_schema",
+          schema: { type: "object", properties: { answer: { type: "string" } } },
+        },
+      },
+    });
+    expect(send).toHaveBeenCalledOnce();
+  });
+
   it("still refuses betas on the Converse bridge", async () => {
     await expect(
       provider(vi.fn()).messages({

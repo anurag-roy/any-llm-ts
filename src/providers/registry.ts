@@ -9,7 +9,12 @@ import {
 import { AnthropicProvider } from "./anthropic.js";
 import { AzureProvider } from "./azure.js";
 import { AzureAnthropicProvider } from "./azureanthropic.js";
-import { BedrockProvider, isAnthropicBedrockModel, isPegasusBedrockModel } from "./bedrock.js";
+import {
+  BedrockProvider,
+  isAnthropicBedrockModel,
+  isErgoModel,
+  isPegasusBedrockModel,
+} from "./bedrock.js";
 import type { BaseProvider } from "./base.js";
 import { CohereProvider } from "./cohere.js";
 import { DeepinfraProvider } from "./deepinfra.js";
@@ -25,6 +30,7 @@ import { TogetherProvider } from "./together.js";
 import { TinfoilProvider } from "./tinfoil.js";
 import { MetaProvider } from "./meta.js";
 import { OtariProvider } from "./otari.js";
+import { SarvamProvider } from "./sarvam.js";
 import { SageMakerProvider } from "./sagemaker.js";
 import { VertexAIProvider } from "./vertexai.js";
 import { VertexAIAnthropicProvider } from "./vertexaianthropic.js";
@@ -168,7 +174,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
       reasoningField: "reasoning",
       rejectResponsesMaxToolCalls: true,
       rejectSpeechInstructions: true,
-      rejectStreamingResponseFormat: true,
+      defaultSpeechResponseFormat: "wav",
       speechInstructionsHint:
         "Groq steers delivery with bracketed direction tags inside `input`, such as `[cheerful]`.",
       speechResponseFormats: ["flac", "mp3", "wav"],
@@ -237,11 +243,12 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "LM_STUDIO_API_BASE",
     envApiKey: "LM_STUDIO_API_KEY",
     name: "lmstudio",
+    quirks: { localEmbeddingEncoding: true },
     requiresApiKey: false,
   },
   {
     apiBase: "https://api.minimax.io/v1",
-    capabilities: capabilities({ listModels: false, reasoning: true }),
+    capabilities: capabilities({ listModels: false, reasoning: true, vision: true }),
     documentationUrl: "https://platform.minimax.io/docs/api-reference/text-openai-api",
     envApiBase: "MINIMAX_API_BASE",
     envApiKey: "MINIMAX_API_KEY",
@@ -275,7 +282,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     name: "mzai",
   },
   {
-    apiBase: "https://api.studio.nebius.ai/v1",
+    apiBase: "https://api.tokenfactory.nebius.com/v1",
     capabilities: capabilities({
       embedding: true,
       moderation: true,
@@ -283,7 +290,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
       responses: true,
       vision: true,
     }),
-    documentationUrl: "https://studio.nebius.com/api-reference/",
+    documentationUrl: "https://docs.tokenfactory.nebius.com/",
     envApiBase: "NEBIUS_API_BASE",
     envApiKey: "NEBIUS_API_KEY",
     name: "nebius",
@@ -315,6 +322,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     documentationUrl: "https://docs.ollama.com/api/openai-compatibility",
     envApiBase: "OLLAMA_HOST",
     name: "ollama",
+    quirks: { stopStringAsArray: true },
     requiresApiKey: false,
     supportsCompletionN: false,
   },
@@ -395,7 +403,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "SAMBANOVA_API_BASE",
     envApiKey: "SAMBANOVA_API_KEY",
     name: "sambanova",
-    quirks: { xmlReasoning: true },
+    quirks: { xmlReasoning: true, localEmbeddingEncoding: true },
   },
   {
     apiBase: "https://api.telnyx.com/v2/ai",
@@ -415,6 +423,15 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "TOKENHUB_API_BASE",
     envApiKey: "TOKENHUB_API_KEY",
     name: "tokenhub",
+  },
+  {
+    apiBase: "https://inference.verda.com/v1",
+    capabilities: capabilities({ reasoning: true, responses: true, vision: true }),
+    documentationUrl: "https://docs.verda.com/inference/",
+    envApiBase: "VERDA_API_BASE",
+    envApiKey: "VERDA_API_KEY",
+    name: "verda",
+    supportsCompletionN: false,
   },
   {
     apiBase: "http://localhost:8000/v1",
@@ -437,7 +454,11 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "XAI_API_BASE",
     envApiKey: "XAI_API_KEY",
     name: "xai",
-    quirks: { rejectStreamingResponseFormat: true },
+    quirks: {
+      rejectStreamingResponseFormat: true,
+      maxCompletionTokensAsMaxTokens: true,
+      stopStringAsArray: true,
+    },
   },
   {
     apiBase: "https://api.z.ai/api/paas/v4",
@@ -488,6 +509,21 @@ function addBuiltIn(name: string, registration: BuiltInProviderRegistration): vo
     ),
   });
 }
+
+addBuiltIn("sarvam", {
+  adapterFamily: "openai",
+  create: (options) => new SarvamProvider(options),
+  metadata: {
+    apiBase: "https://api.sarvam.ai",
+    capabilities: capabilities({ reasoning: true }),
+    documentationUrl: "https://docs.sarvam.ai/",
+    envApiBase: "SARVAM_API_BASE",
+    envApiKey: "SARVAM_API_KEY",
+    name: "sarvam",
+    requiresApiKey: true,
+    supportsCompletionN: false,
+  },
+});
 
 addBuiltIn("openai", {
   adapterFamily: "openai",
@@ -645,6 +681,7 @@ addBuiltIn("gemini", {
       videoGeneration: true,
       vision: true,
     }),
+    embeddingInputModalities: ["image", "audio", "video"],
     documentationUrl: "https://ai.google.dev/gemini-api/docs",
     envApiBase: "GOOGLE_GEMINI_BASE_URL",
     envApiKey: "GEMINI_API_KEY or GOOGLE_API_KEY",
@@ -1040,6 +1077,11 @@ export function createProvider(name: string, options: ProviderOptions = {}): Bas
   const key = normalizeName(name);
   const registration = registrations.get(key);
   if (registration === undefined) throw new UnsupportedProviderError(name, getSupportedProviders());
+  if (key === "inception")
+    process.emitWarning(
+      "Inception stops serving the Mercury API after December 28, 2026 (https://docs.inceptionlabs.ai/support/wind-down).",
+      { type: "FutureWarning" },
+    );
   return registration.create(options);
 }
 
@@ -1066,7 +1108,7 @@ export function servesMessagesNatively(provider: string, model: string): boolean
 export function supportsCompletionResponseFormat(provider: string, model: string): boolean {
   const name = normalizeName(provider);
   if (name === "bedrock") {
-    return isAnthropicBedrockModel(model) || isPegasusBedrockModel(model);
+    return isAnthropicBedrockModel(model) || isPegasusBedrockModel(model) || isErgoModel(model);
   }
   return getProviderMetadata(name).supportsCompletionResponseFormat;
 }

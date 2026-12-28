@@ -36,7 +36,7 @@ const video = await downloadVideo({ provider: "together", output });
 console.log(`${video.byteLength} bytes of ${output.mimeType ?? "video/mp4"}`);
 ```
 
-A failed job is returned, not thrown, so its `error` can be read. After `timeout` seconds (default 600; `null` waits forever) `pollVideo()` throws an `Error`.
+A failed job is returned, not thrown, so its `error` can be read. After `timeout` seconds (default 600; `null` waits forever) `pollVideo()` throws an `Error`. The budget covers retrieval requests and waits between them; a slow request is cancelled when the budget expires.
 
 The same call works against Gemini by changing the model string and dropping `seconds`, which Omni Flash does not take:
 

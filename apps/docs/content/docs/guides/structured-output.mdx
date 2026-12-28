@@ -84,6 +84,10 @@ private tool call and returning that tool's JSON input as normal assistant conte
 direct and cross-region model IDs containing `anthropic.`. It is non-streaming and cannot be
 combined with enabled extended reasoning; omit `reasoningEffort` or use `none` or `auto`.
 
+Amazon Ergo on Bedrock sends native `json_schema` via Converse `outputConfig`, including
+streaming and reasoning. All object schemas must be closed (`additionalProperties: false`);
+the adapter adds that constraint to a copy of the schema and rejects open maps.
+
 TwelveLabs Pegasus on Bedrock sends `json_schema` through InvokeModel `responseFormat`. Pegasus 1.5
 includes `type: "json_schema"` beside the schema; 1.2 sends the schema alone. Tools, `topP`, and
 `json_object` are not available on that path.
@@ -114,3 +118,6 @@ normalized to `message.reasoning` or `delta.reasoning`.
   A provider or model may use reasoning internally without returning it. Always handle the
   `reasoning` field as optional and avoid making application correctness depend on it.
 </Callout>
+
+Responses structured output parses final-answer and phase-less text blocks, not commentary
+messages, which remain available in the raw response.

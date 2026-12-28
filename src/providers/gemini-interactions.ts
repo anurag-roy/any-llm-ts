@@ -122,12 +122,15 @@ export function convertInteractionUsage(
   const outputTokens =
     numericUsage(usage.total_output_tokens ?? usage.totalOutputTokens) + reasoningTokens;
   const totalTokens = usage.total_tokens ?? usage.totalTokens;
+  const cachedTokens = usage.total_cached_tokens ?? usage.totalCachedTokens;
+  const inputDetails = { cache_write_tokens: 0, cached_tokens: cachedTokens ?? 0 };
+  // The OpenAI response type requires a numeric accessor. Mirror upstream's field-set
+  // omission: keep the compatibility value but omit an unreported count from serialization.
+  if (cachedTokens === undefined || cachedTokens === null)
+    Object.defineProperty(inputDetails, "cached_tokens", { enumerable: false });
   return {
     input_tokens: inputTokens,
-    input_tokens_details: {
-      cache_write_tokens: 0,
-      cached_tokens: numericUsage(usage.total_cached_tokens ?? usage.totalCachedTokens),
-    },
+    input_tokens_details: inputDetails,
     output_tokens: outputTokens,
     output_tokens_details: { reasoning_tokens: reasoningTokens },
     total_tokens: totalTokens ?? inputTokens + outputTokens,

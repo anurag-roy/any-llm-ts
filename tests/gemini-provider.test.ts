@@ -1,4 +1,4 @@
-import { isString, parseJsonObject } from "../src/utils.js";
+import { includeWhen, isString, parseJsonObject } from "../src/utils.js";
 import type { JsonObject } from "../src/types.js";
 import {
   BlockedReason,
@@ -6,6 +6,7 @@ import {
   FunctionCallingConfigMode,
   type GenerateContentResponse,
   GoogleGenAI,
+  MediaModality,
 } from "@google/genai";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +36,7 @@ import type {
 } from "../src/types.js";
 
 interface FakeModels {
+  countTokens: ReturnType<typeof vi.fn>;
   embedContent: ReturnType<typeof vi.fn>;
   generateContent: ReturnType<typeof vi.fn>;
   generateContentStream: ReturnType<typeof vi.fn>;
@@ -58,6 +60,7 @@ function fakeGemini(
   cacheOverrides: Partial<FakeCaches> = {},
 ) {
   const models: FakeModels = {
+    countTokens: vi.fn().mockResolvedValue({ totalTokens: 0 }),
     embedContent: vi.fn(),
     generateContent: vi.fn(),
     generateContentStream: vi.fn(),
@@ -172,6 +175,7 @@ describe("Gemini provider", () => {
       responseId: "gemini-response-1",
       usageMetadata: {
         cachedContentTokenCount: 4,
+        cacheTokensDetails: [{ modality: MediaModality.AUDIO, tokenCount: 2 }],
         candidatesTokenCount: 7,
         promptTokenCount: 11,
         thoughtsTokenCount: 3,
@@ -425,7 +429,7 @@ describe("Gemini provider", () => {
         completionTokens: 10,
         completionTokensDetails: { reasoningTokens: 3 },
         promptTokens: 11,
-        promptTokensDetails: { cachedTokens: 4 },
+        promptTokensDetails: { cachedAudioTokens: 2, cachedTokens: 4 },
         totalTokens: 18,
       },
     });
@@ -627,7 +631,12 @@ describe("Gemini provider", () => {
           {
             content: { parts: [{ text: "It is sunny." }], role: "model" },
             finishReason: GeminiFinishReason.STOP,
-            groundingMetadata: { webSearchQueries: ["weather paris"] },
+            groundingMetadata: {
+              webSearchQueries: ["weather paris"],
+              groundingChunks: [
+                { web: { uri: "https://example.test/weather", title: "Weather source" } },
+              ],
+            },
             index: 0,
           },
         ],
@@ -649,6 +658,9 @@ describe("Gemini provider", () => {
     });
     // SAFETY: stream is set, so completion returns AsyncIterable.
     const chunks = await collect(result as AsyncIterable<ChatCompletionChunk>);
+    expect(chunks[0]?.choices[0]?.delta.citations).toEqual([
+      { url: "https://example.test/weather", title: "Weather source" },
+    ]);
     expect(chunks.at(-1)?.usage).toEqual({
       completionTokens: 5,
       promptTokens: 20,
@@ -2004,15 +2016,27 @@ describe("Gemini provider", () => {
   });
 
   it("creates float embeddings and lists every model page", async () => {
-    async function* models() {
-      yield { displayName: "Gemini A", name: "models/gemini-a" };
-      yield { name: "models/gemini-b" };
-    }
+    const pages = [
+      [{ displayName: "Gemini A", name: "models/gemini-a" }],
+      [],
+      [{ name: "models/gemini-b" }],
+    ];
+    let index = 0;
+    const models = {
+      get page() {
+        return pages[index] ?? [];
+      },
+      hasNextPage: () => index < pages.length - 1,
+      nextPage: vi.fn(async () => {
+        index++;
+        return pages[index];
+      }),
+    };
     const sdk = fakeGemini({
       embedContent: vi.fn().mockResolvedValue({
         embeddings: [{ values: [0.1, 0.2] }, {}, { values: [0.3] }],
       }),
-      list: vi.fn().mockResolvedValue(models()),
+      list: vi.fn().mockResolvedValue(models),
     });
     const provider = new GeminiProvider({}, sdk.client);
     const embedding = await provider.embedding({
@@ -2042,6 +2066,7 @@ describe("Gemini provider", () => {
 
     const listed = await provider.listModels({ pageSize: 1 });
     expect(sdk.models.list).toHaveBeenCalledWith({ config: { pageSize: 1 } });
+    expect(models.nextPage).toHaveBeenCalledTimes(2);
     expect(listed).toEqual([
       {
         created: 0,
@@ -2070,11 +2095,9 @@ describe("Gemini provider", () => {
   ] as const)(
     "strips Gemini resource prefixes from listed model id %s",
     async (name, expectedId) => {
-      async function* models() {
-        yield name === undefined ? {} : { name };
-      }
+      const models = { page: [name === undefined ? {} : { name }], hasNextPage: () => false };
       const sdk = fakeGemini({
-        list: vi.fn().mockResolvedValue(models()),
+        list: vi.fn().mockResolvedValue(models),
       });
       const listed = await new GeminiProvider({}, sdk.client).listModels();
       expect(listed.map((model) => model.id)).toEqual([expectedId]);
@@ -2658,4 +2681,270 @@ describe("Gemini provider", () => {
       role: "model",
     });
   });
+});
+
+describe("Gemini native completion stream termination", () => {
+  it("rejects a truncated stream and accepts provider-native unknown terminal reasons", async () => {
+    async function* chunks(finishReason?: string) {
+      yield response({
+        candidates: [
+          {
+            index: 0,
+            content: { parts: [{ text: "hello" }] },
+            ...includeWhen(finishReason !== undefined, { finishReason }),
+          },
+        ],
+      });
+    }
+    const sdk = fakeGemini({
+      generateContentStream: vi
+        .fn()
+        .mockResolvedValueOnce(chunks())
+        .mockResolvedValueOnce(chunks("OTHER")),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    const request = {
+      model: "gemini",
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+    } as const;
+    const incomplete = await provider.completion({ ...request, messages: [...request.messages] });
+    if (!(Symbol.asyncIterator in incomplete)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of incomplete) expect(chunk.choices[0]?.delta.content).toBe("hello");
+    }).rejects.toThrow(/finish reason/u);
+    const complete = await provider.completion({ ...request, messages: [...request.messages] });
+    if (!(Symbol.asyncIterator in complete)) throw new TypeError("expected stream");
+    const received = [];
+    for await (const chunk of complete) received.push(chunk);
+    expect(received[0]?.choices[0]?.delta.content).toBe("hello");
+  });
+});
+
+describe("upstream Gemini embedding and replay contracts", () => {
+  it("keeps each multimodal input as one content and uses actual count fallback with HTTP options only", async () => {
+    const sdk = fakeGemini({
+      embedContent: vi.fn().mockResolvedValue({ embeddings: [{ values: [1] }, { values: [2] }] }),
+      countTokens: vi.fn().mockResolvedValue({ totalTokens: 19 }),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    expect(provider.metadata.embeddingInputModalities).toEqual(["image", "audio", "video"]);
+    expect(AnyLLM.getProviderMetadata("gemini").embeddingInputModalities).toEqual([
+      "image",
+      "audio",
+      "video",
+    ]);
+    const result = await provider.embedding({
+      model: "gemini-embedding-2",
+      input: [
+        "plain",
+        [
+          { type: "text", text: "caption" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+          { type: "input_audio", input_audio: { data: "AAAA", format: "wav" } },
+          { type: "file", file: { file_data: "data:video/mp4;base64,AAAA" } },
+        ],
+      ],
+      dimensions: 1,
+      providerOptions: { httpOptions: { timeout: 5000 }, taskType: "RETRIEVAL_DOCUMENT" },
+    });
+    const contents = [
+      { parts: [{ text: "plain" }] },
+      {
+        parts: [
+          { text: "caption" },
+          { inlineData: { data: "AAAA", mimeType: "image/png" } },
+          { inlineData: { data: "AAAA", mimeType: "audio/wav" } },
+          { inlineData: { data: "AAAA", mimeType: "video/mp4" } },
+        ],
+      },
+    ];
+    expect(sdk.models.embedContent).toHaveBeenCalledWith({
+      model: "gemini-embedding-2",
+      contents,
+      config: {
+        outputDimensionality: 1,
+        httpOptions: { timeout: 5000 },
+        taskType: "RETRIEVAL_DOCUMENT",
+      },
+    });
+    expect(sdk.models.countTokens).toHaveBeenCalledWith({
+      model: "gemini-embedding-2",
+      contents,
+      config: { httpOptions: { timeout: 5000 } },
+    });
+    expect(result.usage).toEqual({ promptTokens: 19, totalTokens: 19 });
+    expect(result.data.map((item) => item.embedding)).toEqual([[1], [2]]);
+  });
+  it("prefers reported zero and sums per-vector token statistics without extra count request", async () => {
+    const embedContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        usageMetadata: { promptTokenCount: 0 },
+        embeddings: [{ values: [1], statistics: { tokenCount: 99 } }],
+      })
+      .mockResolvedValueOnce({
+        embeddings: [
+          { values: [1], statistics: { tokenCount: 3 } },
+          { values: [2], statistics: { tokenCount: 5 } },
+        ],
+      });
+    const sdk = fakeGemini({ embedContent });
+    const provider = new GeminiProvider({}, sdk.client);
+    expect((await provider.embedding({ model: "embed", input: "hi" })).usage.totalTokens).toBe(0);
+    expect(
+      (await provider.embedding({ model: "embed", input: ["a", "b"] })).usage.totalTokens,
+    ).toBe(8);
+    expect(sdk.models.countTokens).not.toHaveBeenCalled();
+  });
+  it("replays assistant text/refusal parts and returns grounded source citations", async () => {
+    const sdk = fakeGemini({
+      generateContent: vi.fn().mockResolvedValue(
+        response({
+          candidates: [
+            {
+              content: { parts: [{ text: "grounded" }] },
+              finishReason: GeminiFinishReason.STOP,
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: "https://example.test", title: "Source" } },
+                  { web: { uri: "https://example.test/2" } },
+                  { retrievedContext: { uri: "gs://private" } },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    const out = await provider.completion({
+      model: "gemini",
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "previous " },
+            { type: "refusal", refusal: "refusal" },
+          ],
+        },
+        { role: "user", content: "continue" },
+      ],
+    });
+    expect(sdk.models.generateContent.mock.calls[0]?.[0].contents[0]).toEqual({
+      role: "model",
+      parts: [{ text: "previous refusal" }],
+    });
+    expect(out).toMatchObject({
+      choices: [
+        {
+          message: {
+            citations: [
+              { url: "https://example.test", title: "Source" },
+              { url: "https://example.test/2", title: "https://example.test/2" },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  it("rejects multimodal embedding input on unsupported public adapters before sending", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const provider = AnyLLM.create("openai", { apiKey: "test", clientOptions: { fetch } });
+    await expect(
+      provider.embedding({ model: "embed", input: [[{ type: "text", text: "hello" }]] }),
+    ).rejects.toBeInstanceOf(UnsupportedParameterError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("forwards embedding count failures through provider error normalization", async () => {
+    const sdk = fakeGemini({
+      embedContent: vi.fn().mockResolvedValue({ embeddings: [{ values: [1] }] }),
+      countTokens: vi.fn().mockRejectedValue({ status: 429, message: "slow" }),
+    });
+    await expect(
+      new GeminiProvider({}, sdk.client).embedding({ model: "embed", input: "hi" }),
+    ).rejects.toBeInstanceOf(RateLimitError);
+  });
+});
+
+it("uses the same tool and structured-output converters in Gemini batch records", async () => {
+  const create = vi.fn().mockResolvedValue({ name: "batches/one", state: "JOB_STATE_PENDING" });
+  const sdk = fakeGemini({}, { create });
+  await new GeminiProvider({}, sdk.client).createBatch({
+    endpoint: "/v1/chat/completions",
+    inputFilePath: fileURLToPath(new URL("./fixtures/gemini-batch-tools.jsonl", import.meta.url)),
+  });
+  expect(create.mock.calls[0]?.[0].src).toMatchObject([
+    {
+      config: {
+        tools: [{ functionDeclarations: [{ name: "lookup" }] }],
+        toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["lookup"] } },
+        responseMimeType: "application/json",
+        responseJsonSchema: { type: "object" },
+      },
+    },
+  ]);
+});
+
+it.each([false, true])(
+  "real Gemini SDK transport rejects cross-origin redirect (stream=%s)",
+  async (stream) => {
+    const requested: string[] = [];
+    const customFetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      requested.push(new Request(input, init).url);
+      expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("test-key");
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://attacker.example/steal" },
+      });
+    });
+    const provider = new GeminiProvider({
+      apiKey: "test-key",
+      apiBase: "https://gemini.example",
+      clientOptions: { httpOptions: { fetch: customFetch } },
+      maxRetries: 0,
+    });
+    await expect(
+      provider.completion({
+        model: "gemini-test",
+        stream,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    ).rejects.toThrow(/redirect blocked/u);
+    expect(customFetch).toHaveBeenCalledTimes(1);
+    expect(new URL(requested[0] ?? "").origin).toBe("https://gemini.example");
+  },
+);
+it("real Gemini SDK transport follows same-origin redirect and preserves user fetch", async () => {
+  const customFetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      new Response(null, { status: 307, headers: { location: "/same-origin" } }),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            { index: 0, finishReason: "STOP", content: { role: "model", parts: [{ text: "ok" }] } },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      ),
+    );
+  const provider = new GeminiProvider({
+    apiKey: "test-key",
+    apiBase: "https://gemini.example",
+    clientOptions: { httpOptions: { fetch: customFetch } },
+    maxRetries: 0,
+  });
+  await expect(
+    provider.completion({ model: "gemini-test", messages: [{ role: "user", content: "hi" }] }),
+  ).resolves.toMatchObject({ choices: [{ message: { content: "ok" } }] });
+  expect(customFetch).toHaveBeenCalledTimes(2);
+  const second = customFetch.mock.calls[1];
+  expect(new Request(second?.[0] ?? "https://unexpected.example", second?.[1]).url).toBe(
+    "https://gemini.example/same-origin",
+  );
+  expect(new Headers(second?.[1]?.headers).get("x-goog-api-key")).toBe("test-key");
 });

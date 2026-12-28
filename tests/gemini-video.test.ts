@@ -320,20 +320,27 @@ describe("Gemini video provider methods", () => {
         size: "1280x720",
       }),
     ).resolves.toMatchObject({ id: "int-123", status: "in_progress" });
-    expect(create).toHaveBeenCalledWith({
-      api_version: "v1beta",
-      background: true,
-      input: "a paper boat",
-      model: MODEL,
-      response_format: { aspect_ratio: "16:9", resolution: "720p", type: "video" },
-      timeout: 5,
-    });
+    expect(create).toHaveBeenCalledWith(
+      {
+        api_version: "v1beta",
+        background: true,
+        input: "a paper boat",
+        model: MODEL,
+        response_format: { aspect_ratio: "16:9", resolution: "720p", type: "video" },
+        timeout: 5,
+      },
+      { fetchOptions: { redirect: "error" } },
+    );
 
     await expect(provider.retrieveVideo("int-123", { timeout: 5 })).resolves.toMatchObject({
       done: true,
       outputs: [{ b64Data: VIDEO_B64 }],
     });
-    expect(get).toHaveBeenCalledWith("int-123", { api_version: "v1beta", timeout: 5 });
+    expect(get).toHaveBeenCalledWith(
+      "int-123",
+      { api_version: "v1beta", timeout: 5 },
+      { fetchOptions: { redirect: "error" } },
+    );
   });
 
   it("rejects a response_format that contradicts size before creating", async () => {
@@ -360,22 +367,38 @@ describe("Gemini video provider methods", () => {
     await provider.videoGeneration({ model: MODEL, prompt: "a paper boat" });
     await provider.retrieveVideo("int-123");
     expect(create.mock.calls[0]?.[0]).toMatchObject({ api_version: "v1" });
-    expect(get).toHaveBeenCalledWith("int-123", { api_version: "v1" });
+    expect(get).toHaveBeenCalledWith(
+      "int-123",
+      { api_version: "v1" },
+      { fetchOptions: { redirect: "error" } },
+    );
   });
 
-  it("decodes inline data and uses the SDK for Files API URIs", async () => {
-    const download = vi.fn().mockResolvedValue(new TextEncoder().encode("video"));
-    const provider = new GeminiProvider({ apiKey: "test-key" }, fakeClient({ download }));
-    const llm = AnyLLM.fromProvider(provider);
-    await expect(llm.downloadVideo({ b64Data: VIDEO_B64 })).resolves.toEqual(
-      new TextEncoder().encode("video"),
-    );
-    expect(download).not.toHaveBeenCalled();
-
-    const uri = "https://generativelanguage.googleapis.com/v1beta/files/abc:download?alt=media";
-    await expect(llm.downloadVideo({ url: uri })).resolves.toEqual(
-      new TextEncoder().encode("video"),
-    );
-    expect(download).toHaveBeenCalledWith({ file: uri });
+  it("decodes inline data and downloads official Files API URIs with redirect blocking", async () => {
+    const fetch = vi.fn().mockImplementation(() => Promise.resolve(new Response("video")));
+    vi.stubGlobal("fetch", fetch);
+    try {
+      const provider = new GeminiProvider({ apiKey: "test-key" }, fakeClient({}));
+      const llm = AnyLLM.fromProvider(provider);
+      await expect(llm.downloadVideo({ b64Data: VIDEO_B64 })).resolves.toEqual(
+        new TextEncoder().encode("video"),
+      );
+      expect(fetch).not.toHaveBeenCalled();
+      const uri = "https://generativelanguage.googleapis.com/v1beta/files/abc:download?alt=media";
+      await expect(llm.downloadVideo({ url: uri })).resolves.toEqual(
+        new TextEncoder().encode("video"),
+      );
+      expect(fetch).toHaveBeenCalledWith(
+        uri,
+        expect.objectContaining({ redirect: "error", headers: { "x-goog-api-key": "test-key" } }),
+      );
+      fetch.mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "https://other.example/video" } }),
+      );
+      await expect(llm.downloadVideo({ url: uri })).rejects.toThrow(/redirect blocked/u);
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -39,12 +39,37 @@ await llm.embedding({
 });
 ```
 
-OpenAI-compatible providers send `encodingFormat` to the SDK. Gemini and Voyage return
-floats only, so `encodingFormat: "base64"` is encoded locally as little-endian float32
+Most OpenAI-compatible providers send `encodingFormat` to the SDK. Gemini, Voyage, Bedrock,
+SageMaker, SambaNova, Together and LM Studio may use local float encoding, so `encodingFormat: "base64"` is encoded locally as little-endian float32
 bytes (the same layout OpenAI clients decode). `float` and an unset format keep numeric
 vectors. Any other value raises `UnsupportedParameterError`.
 
-Together embeddings use the same normalized result and usage fields.
+Cohere splits text-only lists into ordered batches of up to 96 inputs and validates that each
+batch returned exactly the expected indexed vectors. Set `providerOptions: { batching: false }`
+to use one request; lists carrying separate images/inputs are not duplicated into batches.
+
+Gemini supports mixed embedding inputs on compatible models. Wrap the content parts for one
+vector in an inner array:
+
+```ts
+await gemini.embedding({
+  model: "gemini-embedding-2",
+  input: [
+    "standalone text",
+    [
+      { type: "text", text: "caption" },
+      {
+        type: "image_url",
+        image_url: { url: "data:image/png;base64,..." },
+      },
+    ],
+  ],
+});
+```
+
+Check provider metadata's `embeddingInputModalities` before using media. Text-only providers reject
+content-part lists. Gemini uses reported token counts where available; otherwise it calls
+`countTokens` for the same input (an additional provider request, which may have quota implications).
 
 ## List models
 
@@ -70,3 +95,7 @@ configured model through the Foundry `/info` endpoint. Bedrock lists only founda
 support on-demand invocation, plus system-defined inference profile IDs. Cohere follows
 `next_page_token` on the native catalog so later pages, including rerank models, are not dropped.
 See [batches and reranking](./batches-and-reranking.mdx) for relevance scoring APIs.
+
+Bedrock and SageMaker can return `encodingFormat: "base64"` as little-endian float32 bytes,
+encoded locally without forwarding this field to their native APIs. Google model listing
+visits all SDK pages, including empty pages with a continuation token.

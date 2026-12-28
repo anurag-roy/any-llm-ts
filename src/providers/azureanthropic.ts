@@ -1,5 +1,6 @@
 import { includeWhen } from "../utils.js";
 import Anthropic from "@anthropic-ai/sdk";
+import { originBoundFetch } from "../redirects.js";
 import { AnthropicFoundry, type FoundryClientOptions } from "@anthropic-ai/foundry-sdk";
 
 import { MissingApiKeyError } from "../errors.js";
@@ -33,6 +34,7 @@ function createFoundryClient(options: ProviderOptions): AnthropicFoundry {
   const maxRetries = resolvedMaxRetries(options);
   return new AnthropicFoundry({
     ...clientOptions,
+    fetch: originBoundFetch(clientOptions.fetch),
     ...includeWhen(!(apiKey === undefined), { apiKey }),
     ...includeWhen(!(baseURL === undefined), { baseURL }),
     ...includeWhen(!(resource === undefined), { resource }),

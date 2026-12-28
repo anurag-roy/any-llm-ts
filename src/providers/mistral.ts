@@ -1,3 +1,4 @@
+import { isJsonObject } from "../utils.js";
 import { includeWhen } from "../utils.js";
 import { parseJsonObject, parseOptionalJsonObject } from "../utils.js";
 import type { JsonObject } from "../types.js";
@@ -8,13 +9,21 @@ import { basename } from "node:path";
 import { Mistral } from "@mistralai/mistralai";
 import type { BatchJob } from "@mistralai/mistralai/models/components";
 
-import { BatchNotCompleteError, MissingApiKeyError, UnsupportedParameterError } from "../errors.js";
+import {
+  BatchNotCompleteError,
+  InvalidRequestError,
+  MissingApiKeyError,
+  UnsupportedParameterError,
+} from "../errors.js";
 import type {
   Batch,
   BatchResult,
   BatchStatus,
   ChatMessage,
   CompletionParams,
+  CompletionOperationOptions,
+  ChatCompletion,
+  ChatCompletionChunk,
   CreateBatchParams,
   ListBatchesParams,
   ProviderOptions,
@@ -194,10 +203,102 @@ export class MistralProvider extends OpenAIProvider {
   }
 
   protected override completionRequest(params: CompletionParams) {
-    return super.completionRequest({
+    const request = super.completionRequest({
       ...params,
-      messages: dropEmptyAssistantMessages(params.messages),
+      messages: dropEmptyAssistantMessages(params.messages).map((message) => {
+        if (
+          message.role !== "assistant" ||
+          !isString(message.reasoning) ||
+          message.reasoning.length === 0
+        )
+          return message;
+        const { reasoning, ...rest } = message;
+        if (Array.isArray(message.content)) return rest;
+        const mistral = message.extraContent?.mistral;
+        const signature = isJsonObject(mistral) ? mistral.signature : undefined;
+        return {
+          ...rest,
+          content: [
+            {
+              type: "thinking",
+              thinking: [{ type: "text", text: reasoning }],
+              ...includeWhen(isString(signature), { signature }),
+            },
+            ...(isString(message.content) && message.content.length > 0
+              ? [{ type: "text", text: message.content }]
+              : []),
+          ],
+        };
+      }),
     });
+    if (request.seed !== undefined) {
+      Object.assign(request, { random_seed: request.seed });
+      delete request.seed;
+    }
+    if (params.reasoningEffort !== undefined && params.reasoningEffort !== "auto") {
+      const large = new Set([
+        "mistral-large-4",
+        "mistral-large-4-0",
+        "mistral-large-latest",
+        "mistral-large",
+      ]);
+      const effort = params.reasoningEffort;
+      if (large.has(params.model)) {
+        request.reasoning_effort =
+          effort === "none" || effort === "minimal"
+            ? "low"
+            : effort === "xhigh" || effort === "max"
+              ? "high"
+              : effort;
+      } else if (effort === "none") delete request.reasoning_effort;
+      else request.reasoning_effort = "high";
+    }
+    if (params.providerOptions?.reasoning_effort !== undefined)
+      Object.assign(request, { reasoning_effort: params.providerOptions.reasoning_effort });
+    return request;
+  }
+
+  override async completion(
+    params: CompletionParams,
+    operation: CompletionOperationOptions = {},
+  ): Promise<AsyncIterable<ChatCompletionChunk> | ChatCompletion> {
+    try {
+      return await super.completion(params, operation);
+    } catch (error) {
+      if (
+        !(error instanceof InvalidRequestError) ||
+        error.statusCode !== 400 ||
+        params.temperature === undefined ||
+        params.temperature === 1 ||
+        !error.message.includes("temperature is controlled by reasoning_effort for this model") ||
+        operation.signal?.aborted === true
+      )
+        throw error;
+      const retry = { ...params };
+      delete retry.temperature;
+      return super.completion(retry, operation);
+    }
+  }
+
+  protected override normalizeCompletion<Value>(value: Value): ChatCompletion {
+    const completion = super.normalizeCompletion(value);
+    const usage = parseJsonObject(value).usage;
+    const tier = isJsonObject(usage) ? usage.service_tier : undefined;
+    if (isString(tier)) completion.serviceTier = tier;
+    return completion;
+  }
+
+  protected override normalizeChunk<Value>(value: Value): ChatCompletionChunk {
+    const chunk = super.normalizeChunk(value);
+    const usage = parseJsonObject(value).usage;
+    const tier = isJsonObject(usage) ? usage.service_tier : undefined;
+    if (isString(tier)) chunk.serviceTier = tier;
+    for (const choice of chunk.choices)
+      for (const call of choice.delta.toolCalls ?? []) {
+        if (call.id === "") delete call.id;
+        if (call.function?.name === "") delete call.function.name;
+      }
+    return chunk;
   }
 
   override speech(params: SpeechParams): Promise<Uint8Array> {

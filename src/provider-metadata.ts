@@ -41,6 +41,7 @@ const verifiedProviders = new Set([
   "portkey",
   "sambanova",
   "together",
+  "verda",
   "voyage",
   "xai",
   "zai",

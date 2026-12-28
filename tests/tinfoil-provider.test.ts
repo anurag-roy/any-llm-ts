@@ -1,3 +1,4 @@
+import OpenAI from "openai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -78,7 +79,7 @@ describe("Tinfoil provider", () => {
     expect(() => AnyLLM.create("tinfoil")).toThrow(/TINFOIL_API_KEY/u);
   });
 
-  it("sends verification options to the secure client and the rest to OpenAI", () => {
+  it("sends verification options to the secure client and the rest to OpenAI", async () => {
     const createSecureClient = vi.fn(() => fakeSecureClient());
     const provider = new TinfoilProvider(
       {
@@ -96,6 +97,11 @@ describe("Tinfoil provider", () => {
       { createSecureClient },
     );
 
+    expect(createSecureClient).not.toHaveBeenCalled();
+    await provider.completion({
+      model: "gpt-oss-120b",
+      messages: [{ role: "user", content: "hi" }],
+    });
     expect(createSecureClient).toHaveBeenCalledWith({
       attestationBundleURL: "https://bundle.example.com",
       configRepo: "tinfoilsh/confidential-model-router",
@@ -126,20 +132,26 @@ describe("Tinfoil provider", () => {
       { createSecureClient },
     );
 
-    expect(createSecureClient).toHaveBeenCalledWith({ baseURL: "https://proxy.example.com/v1/" });
+    expect(createSecureClient).not.toHaveBeenCalled();
     // SAFETY: The non-streaming request makes this completion result concrete in the test.
     await provider.completion({
       messages: [{ content: "Say hi", role: "user" }],
       model: "gpt-oss-120b",
     });
+    expect(createSecureClient).toHaveBeenCalledWith({ baseURL: "https://proxy.example.com/v1/" });
     expect(requests).toEqual(["https://proxy.example.com/v1/chat/completions"]);
   });
 
-  it("reads apiBase from the environment", () => {
+  it("reads apiBase from the environment", async () => {
     process.env.TINFOIL_API_KEY = "env-key";
     process.env.TINFOIL_API_BASE = "https://proxy.example.com/v1/";
     const createSecureClient = vi.fn(() => fakeSecureClient());
-    new TinfoilProvider({}, { createSecureClient });
+    const provider = new TinfoilProvider({}, { createSecureClient });
+    expect(createSecureClient).not.toHaveBeenCalled();
+    await provider.completion({
+      model: "gpt-oss-120b",
+      messages: [{ role: "user", content: "hi" }],
+    });
     expect(createSecureClient).toHaveBeenCalledWith({ baseURL: "https://proxy.example.com/v1/" });
   });
 
@@ -180,4 +192,89 @@ describe("Tinfoil provider", () => {
     expect(requests).toEqual([`${ENCLAVE_BASE}chat/completions`]);
     expect(secure.readyCalls).toBeGreaterThan(0);
   });
+});
+
+it("labels attested requests, keeps limits request-local, and lists models without creating the secure client", async () => {
+  const headers: Headers[] = [];
+  const secure = fakeSecureClient(async (input, init) => {
+    headers.push(new Request(input, init).headers);
+    return jsonResponse(completionBody());
+  });
+  const createSecureClient = vi.fn(() => secure);
+  const catalog = new OpenAI({
+    apiKey: "test",
+    fetch: vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        jsonResponse({
+          data: [{ id: "m", object: "model", created: 1, owned_by: "tinfoil" }],
+          object: "list",
+        }),
+      ),
+    ),
+  });
+  const provider = new TinfoilProvider(
+    { apiKey: "test" },
+    { createSecureClient, modelListClient: catalog },
+  );
+  await expect(provider.listModels()).resolves.toMatchObject([{ id: "m" }]);
+  expect(createSecureClient).not.toHaveBeenCalled();
+  expect(provider.verificationDocument()).toBeUndefined();
+  const messages = [{ role: "user" as const, content: "hi" }];
+  await Promise.all([
+    provider.completion({ model: "model-a", messages, maxTokens: 12, maxCompletionTokens: 50 }),
+    provider.completion({ model: "model-b", messages, maxCompletionTokens: 30 }),
+  ]);
+  expect(createSecureClient).toHaveBeenCalledTimes(1);
+  expect(
+    headers
+      .find((value) => value.get("X-Tinfoil-Model") === "model-a")
+      ?.get("X-Tinfoil-Max-Output-Tokens"),
+  ).toBe("12");
+  expect(
+    headers
+      .find((value) => value.get("X-Tinfoil-Model") === "model-b")
+      ?.get("X-Tinfoil-Max-Output-Tokens"),
+  ).toBe("30");
+});
+
+it("reads the default public model catalog and preserves caller routing headers", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+    jsonResponse({
+      data: [{ id: "m", object: "model", created: 1, owned_by: "tinfoil" }],
+      object: "list",
+    }),
+  );
+  vi.stubGlobal("fetch", fetch);
+  const headers: Headers[] = [];
+  const document = { enclave: "sample-enclave" };
+  const secure = {
+    ...fakeSecureClient(async (input, init) => {
+      headers.push(new Request(input, init).headers);
+      return jsonResponse(completionBody());
+    }),
+    getVerificationDocument: vi.fn().mockReturnValue(document),
+  };
+  const createSecureClient = vi.fn(() => secure);
+  try {
+    const provider = new TinfoilProvider(
+      {
+        apiKey: "test",
+        clientOptions: { defaultHeaders: { "X-Tinfoil-Max-Output-Tokens": "10" } },
+      },
+      { createSecureClient },
+    );
+    await expect(provider.listModels()).resolves.toMatchObject([{ id: "m" }]);
+    expect(fetch.mock.calls[0]?.[0]).toBe("https://inference.tinfoil.sh/v1/models");
+    expect(createSecureClient).not.toHaveBeenCalled();
+    expect(provider.verificationDocument()).toBeUndefined();
+    await provider.completion({
+      model: "m",
+      maxCompletionTokens: 20,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(headers[0]?.get("X-Tinfoil-Max-Output-Tokens")).toBe("10");
+    expect(provider.verificationDocument()).toEqual(document);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

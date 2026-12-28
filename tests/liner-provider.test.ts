@@ -317,6 +317,19 @@ describe("Liner provider", () => {
     expect(new Set(chunks.map((chunk) => chunk.model))).toEqual(new Set(["quick-answer"]));
   });
 
+  it("rejects a text stream without Liner finish event", async () => {
+    const stream = await provider(
+      async () =>
+        new Response('data:{"type":"text-delta","delta":"partial"}\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+    ).completion({ messages: MESSAGES, model: "quick-answer", stream: true });
+    if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of stream) expect(chunk.choices[0]?.delta.content).toBe("partial");
+    }).rejects.toThrow(/finish_reason/u);
+  });
+
   it("raises on a stream error event", async () => {
     const error = {
       code: "DOWNSTREAM_ERROR",

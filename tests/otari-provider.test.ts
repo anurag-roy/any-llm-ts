@@ -406,7 +406,7 @@ describe("Otari provider", () => {
   it("normalizes completion streams and provider errors", async () => {
     async function* chunks() {
       yield {
-        choices: [{ delta: { content: "Hi" }, finish_reason: null, index: 0 }],
+        choices: [{ delta: { content: "Hi" }, finish_reason: "stop", index: 0 }],
         created: 1,
         id: "chunk-1",
         model: "openai:model-a",
@@ -426,6 +426,25 @@ describe("Otari provider", () => {
     // SAFETY: This test double implements the provider surface exercised by this test.
     for await (const chunk of stream as AsyncIterable<ChatCompletionChunk>) values.push(chunk);
     expect(values).toMatchObject([{ choices: [{ delta: { content: "Hi" } }], provider: "otari" }]);
+  });
+
+  it("rejects incomplete completion streams", async () => {
+    async function* chunks() {
+      yield {
+        choices: [{ delta: { content: "partial" }, finish_reason: null, index: 0 }],
+        id: "one",
+        model: "model",
+      };
+    }
+    const provider = new OtariProvider(
+      { apiBase: "https://otari.example" },
+      fakeClient({ completion: vi.fn().mockResolvedValue(chunks()) }),
+    );
+    const stream = await provider.completion({ messages: [], model: "model", stream: true });
+    if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of stream) expect(chunk.choices[0]?.delta.content).toBe("partial");
+    }).rejects.toThrow(/finish_reason/u);
   });
 
   it("uses native Responses and Messages gateway routes", async () => {

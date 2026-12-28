@@ -165,7 +165,7 @@ describe("Anthropic provider", () => {
       service_tier: "auto",
       thinking: { type: "adaptive" },
       tool_choice: { name: "weather", type: "tool" },
-      tools: [{ name: "weather" }],
+      tools: [{ name: "weather" }, { type: "provider_builtin" }],
     });
     expect(create.mock.calls[0]?.[1]).toEqual({ timeout: 1_500 });
     expect(request.messages[0].content[0]).toMatchObject({
@@ -514,6 +514,68 @@ describe("Anthropic provider", () => {
       output_config: { format: { schema: { type: "object" }, type: "json_schema" } },
       stream: true,
     });
+  });
+
+  it.each(["completion", "messages"] as const)(
+    "rejects natural %s exhaustion without message_stop",
+    async (operation) => {
+      async function* events(): AsyncIterable<JsonObject> {
+        yield {
+          type: "message_start",
+          message: {
+            id: "msg",
+            model: "claude",
+            content: [],
+            role: "assistant",
+            usage: { input_tokens: 1, output_tokens: 0 },
+          },
+        };
+        yield {
+          type: "message_delta",
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        };
+      }
+      const provider = new AnthropicProvider(
+        {},
+        fakeAnthropic({ messages: { create: vi.fn().mockResolvedValue(events()) } }),
+      );
+      const result = await provider[operation]({
+        maxTokens: 10,
+        messages: [{ content: "hi", role: "user" }],
+        model: "claude",
+        stream: true,
+      });
+      if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+      const iterator = result[Symbol.asyncIterator]();
+      expect((await iterator.next()).done).toBe(false);
+      expect((await iterator.next()).done).toBe(false);
+      await expect(iterator.next()).rejects.toThrow(/message_stop/u);
+    },
+  );
+
+  it("cancels a native completion stream before iteration without a false truncation error", async () => {
+    const close = vi.fn(async () => ({ done: true as const, value: undefined }));
+    const raw = {
+      next: vi.fn(async () => ({ done: false as const, value: { type: "message_start" } })),
+      return: close,
+      [Symbol.asyncIterator]() {
+        return this;
+      },
+    };
+    const provider = new AnthropicProvider(
+      {},
+      fakeAnthropic({ messages: { create: vi.fn().mockResolvedValue(raw) } }),
+    );
+    const stream = await provider.completion({
+      messages: [{ role: "user", content: "hi" }],
+      model: "claude",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new Error("Expected stream");
+    await expect(stream[Symbol.asyncIterator]().return?.()).resolves.toMatchObject({ done: true });
+    expect(close).toHaveBeenCalled();
+    expect(raw.next).not.toHaveBeenCalled();
   });
 
   it("propagates abort, disables SDK retries, and exposes dispatch for responses and streams", async () => {
@@ -1865,4 +1927,181 @@ describe("Anthropic provider", () => {
     ]);
     expect(conversation[1]?.content[0]).toHaveProperty("extraContent");
   });
+});
+
+describe("Anthropic upstream native tools and safeguards", () => {
+  const serverBlock = {
+    type: "server_tool_use",
+    id: "server",
+    name: "web_search",
+    input: { query: "weather" },
+  };
+  const resultBlock = { type: "web_search_tool_result", tool_use_id: "server", content: [] };
+  it("separates provider-executed tools from client tool calls in completion and stream", async () => {
+    const response = {
+      ...anthropicResponse(),
+      content: [serverBlock, resultBlock, { type: "text", text: "ok" }],
+      stop_reason: "end_turn",
+      usage: { input_tokens: 2, output_tokens: 3, server_tool_use: { web_search_requests: 1 } },
+    };
+    async function* events() {
+      yield {
+        type: "message_start",
+        message: { ...response, usage: { input_tokens: 2, output_tokens: 0 } },
+      };
+      yield { type: "content_block_start", index: 0, content_block: { ...serverBlock, input: {} } };
+      yield {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: '{"query":' },
+      };
+      yield {
+        type: "content_block_delta",
+        index: 0,
+        delta: { type: "input_json_delta", partial_json: '"weather"}' },
+      };
+      yield { type: "content_block_stop", index: 0 };
+      yield { type: "content_block_start", index: 1, content_block: resultBlock };
+      yield { type: "content_block_stop", index: 1 };
+      yield {
+        type: "message_delta",
+        delta: { stop_reason: "end_turn" },
+        usage: { output_tokens: 3, server_tool_use: { web_search_requests: 1 } },
+      };
+      yield { type: "message_stop" };
+    }
+    const create = vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(events());
+    const provider = new AnthropicProvider({}, fakeAnthropic({ messages: { create } }));
+    const params = {
+      model: "claude",
+      messages: [{ role: "user" as const, content: "hi" }],
+      tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 1 }],
+    };
+    const completion = await provider.completion(params);
+    expect(completion).toMatchObject({
+      choices: [
+        {
+          message: { extraContent: { anthropic: { content_blocks: [serverBlock, resultBlock] } } },
+        },
+      ],
+      usage: { serverToolUse: { webSearchRequests: 1 } },
+    });
+    expect(create.mock.calls[0]?.[0].tools).toEqual(params.tools);
+    const stream = await provider.completion({ ...params, stream: true });
+    if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(
+      chunks.flatMap((chunk) => chunk.choices.flatMap((choice) => choice.delta.toolCalls ?? [])),
+    ).toEqual([]);
+    expect(chunks.filter((chunk) => chunk.choices[0]?.delta.extraContent?.anthropic)).toMatchObject(
+      [
+        {
+          choices: [{ delta: { extraContent: { anthropic: { content_blocks: [serverBlock] } } } }],
+        },
+        {
+          choices: [{ delta: { extraContent: { anthropic: { content_blocks: [resultBlock] } } } }],
+        },
+      ],
+    );
+    expect(chunks.at(-1)?.usage?.serverToolUse).toEqual({ webSearchRequests: 1 });
+  });
+  it("sends safeguards on the wire and preserves verdicts", async () => {
+    const verdicts = [{ type: "dangerous_tool_use", verdict: "allow" }];
+    const request = vi.fn<typeof globalThis.fetch>().mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ ...anthropicResponse(), safeguard_results: verdicts }), {
+          headers: { "content-type": "application/json" },
+        }),
+    );
+    const provider = AnyLLM.create("anthropic", {
+      apiKey: "test",
+      clientOptions: { fetch: request },
+      maxRetries: 0,
+    });
+    const output = await provider.messages({
+      model: "claude",
+      maxTokens: 128,
+      messages: [{ role: "user", content: "hi" }],
+      safeguards: [{ type: "dangerous_tool_use" }],
+    });
+    expect(output.safeguardResults).toEqual(verdicts);
+    const body = request.mock.calls[0]?.[1]?.body;
+    expect(body).toContain('"safeguards":[{"type":"dangerous_tool_use"}]');
+  });
+});
+
+it("carries tools, thinking and stop into native Anthropic batch records", async () => {
+  const create = vi.fn().mockResolvedValue({ id: "batch", processing_status: "in_progress" });
+  const provider = new AnthropicProvider({}, fakeAnthropic({ messages: { batches: { create } } }));
+  await provider.createBatch({
+    endpoint: "/v1/chat/completions",
+    inputFilePath: fileURLToPath(
+      new URL("./fixtures/anthropic-batch-tools.jsonl", import.meta.url),
+    ),
+  });
+  expect(create.mock.calls[0]?.[0].requests).toMatchObject([
+    {
+      custom_id: "tools",
+      params: {
+        thinking: { type: "enabled", budget_tokens: 1024 },
+        stop_sequences: ["STOP"],
+        tool_choice: { type: "tool", name: "weather", disable_parallel_tool_use: true },
+        tools: [
+          { name: "weather", input_schema: { type: "object" } },
+          { type: "web_search_20250305", name: "web_search" },
+        ],
+      },
+    },
+  ]);
+});
+
+it("does not send bridge markers as native signatures and preserves streamed safeguard verdicts", async () => {
+  async function* events() {
+    yield { type: "message_start", message: anthropicResponse() };
+    yield {
+      type: "message_delta",
+      delta: {
+        stop_reason: "end_turn",
+        safeguard_results: [{ type: "dangerous_tool_use", verdict: "allow" }],
+      },
+      usage: { output_tokens: 3 },
+    };
+    yield { type: "message_stop" };
+  }
+  const create = vi.fn().mockResolvedValue(events());
+  const provider = new AnthropicProvider({}, fakeAnthropic({ messages: { create } }));
+  const history = [
+    {
+      role: "assistant" as const,
+      content: [
+        { type: "thinking", thinking: "prior", signature: "any-llm:bridged-thinking" },
+        { type: "thinking", thinking: "native", signature: "real-signature" },
+      ],
+    },
+  ];
+  const result = await provider.messages({
+    model: "claude",
+    messages: history,
+    maxTokens: 64,
+    stream: true,
+    safeguards: [{ type: "dangerous_tool_use" }],
+  });
+  if (!(Symbol.asyncIterator in result)) throw new TypeError("expected stream");
+  const received = [];
+  for await (const event of result) received.push(event);
+  expect(create.mock.calls[0]?.[0].messages[0].content).toMatchObject([
+    { signature: "" },
+    { signature: "real-signature" },
+  ]);
+  expect(history[0]?.content[0]?.signature).toBe("any-llm:bridged-thinking");
+  expect(received).toContainEqual(
+    expect.objectContaining({
+      type: "message_delta",
+      delta: {
+        stopReason: "end_turn",
+        safeguardResults: [{ type: "dangerous_tool_use", verdict: "allow" }],
+      },
+    }),
+  );
 });

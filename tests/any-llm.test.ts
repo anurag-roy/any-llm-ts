@@ -560,3 +560,24 @@ describe("AnyLLM registry and facade", () => {
     });
   });
 });
+
+it("disposes all owned resources once and reports the first failure", async () => {
+  class OwnedProvider extends FakeProvider {
+    register(cleanup: () => Promise<void> | void) {
+      const resource = { close: cleanup };
+      this.ownResource(resource, cleanup);
+      this.ownResource(resource, cleanup);
+    }
+  }
+  const provider = new OwnedProvider();
+  const first = new Error("first");
+  const bad = vi.fn().mockRejectedValue(first);
+  const good = vi.fn().mockResolvedValue(undefined);
+  provider.register(bad);
+  provider.register(good);
+  const llm = AnyLLM.fromProvider(provider);
+  await expect(llm.close()).rejects.toBe(first);
+  await expect(llm[Symbol.asyncDispose]()).rejects.toBe(first);
+  expect(bad).toHaveBeenCalledTimes(1);
+  expect(good).toHaveBeenCalledTimes(1);
+});

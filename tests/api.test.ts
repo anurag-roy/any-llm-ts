@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { completeProviderMetadata } from "../src/provider-metadata.js";
 import { isString } from "../src/utils.js";
 
 import {
   BaseProvider,
+  RateLimitError,
   cancelBatch,
   completeVideoJob,
   createBatch,
@@ -411,4 +412,21 @@ describe("stateless operation helpers", () => {
       name: "UnsupportedOperationError",
     });
   });
+});
+
+it("top-level embeddings normalize provider HTTP errors", async () => {
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(
+      Response.json({ error: { message: "slow down", type: "rate_limit_error" } }, { status: 429 }),
+    );
+  await expect(
+    embedding({
+      provider: "openai",
+      model: "embedding",
+      input: "hi",
+      apiKey: "test",
+      clientOptions: { fetch, maxRetries: 0 },
+    }),
+  ).rejects.toBeInstanceOf(RateLimitError);
 });

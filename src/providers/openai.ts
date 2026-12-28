@@ -1,3 +1,9 @@
+import {
+  applyEncodingFormat,
+  resolveEncodingFormat,
+  hasEmbeddingContentParts,
+} from "../embedding.js";
+import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonObjectArray, parseOptionalJsonObject } from "../utils.js";
@@ -13,6 +19,8 @@ import {
   BatchNotCompleteError,
   InvalidRequestError,
   MissingApiKeyError,
+  normalizeProviderError,
+  ProviderError,
   UnsupportedOperationError,
   UnsupportedParameterError,
 } from "../errors.js";
@@ -62,6 +70,7 @@ import type {
   TranscriptionParams,
   UploadFileParams,
 } from "../types.js";
+import { requireFinishedChoices } from "../streaming.js";
 import { listedModel } from "../model.js";
 import { completeProviderMetadata, completionParamsWithValidatedN } from "../provider-metadata.js";
 import { resolveTranscriptionFile } from "../audio.js";
@@ -147,6 +156,9 @@ interface OpenAIProviderConfig {
 
 interface OpenAIProviderQuirks {
   defaultModelOwner?: string;
+  defaultSpeechResponseFormat?: SpeechParams["responseFormat"];
+  stopStringAsArray?: boolean;
+  localEmbeddingEncoding?: boolean;
   filterEmptyStreamingChunks?: boolean;
   finishReasonMap?: Record<string, Exclude<FinishReason, null>>;
   maxCompletionTokensAsMaxTokens?: boolean;
@@ -481,7 +493,7 @@ function applyDeepSeekV4ChatRequest(request: DeepSeekChatRequest, params: Comple
   if (thinkingEnabled && forcedToolChoice) {
     throw new InvalidRequestError(
       `tool_choice=${JSON.stringify(request.tool_choice)} is not supported while DeepSeek thinking is enabled; ` +
-        "DeepSeek returns HTTP 400 for required or named-function tool choices in thinking mode. " +
+        "DeepSeek does not force required or named-function tool choices in thinking mode. " +
         'Disable thinking (providerOptions: { thinking: { type: "disabled" } }) or use ' +
         "tool_choice='auto' or 'none'.",
       { provider: "deepseek" },
@@ -549,26 +561,7 @@ function normalizeUsage(value: JsonValue | undefined): CompletionUsage | undefin
       parseJsonObject(normalized)[field] = timing;
     }
   }
-  const completionTokensDetails = usage.completion_tokens_details ?? usage.completionTokensDetails;
-  const promptTokensDetails = usage.prompt_tokens_details ?? usage.promptTokensDetails;
-  if (isObject(completionTokensDetails)) {
-    normalized.completionTokensDetails = parseJsonObject(completionTokensDetails);
-  }
-  if (isObject(promptTokensDetails)) {
-    normalized.promptTokensDetails = parseJsonObject(promptTokensDetails);
-  }
-  const detailsCached =
-    normalized.promptTokensDetails?.cachedTokens ?? normalized.promptTokensDetails?.cached_tokens;
-  const cachedTokens =
-    detailsCached ?? usage.cached_tokens ?? usage.cachedTokens ?? usage.prompt_cache_hit_tokens;
-  if (isNumber(cachedTokens)) {
-    if (normalized.promptTokensDetails === undefined) {
-      normalized.promptTokensDetails = { cachedTokens };
-    } else {
-      normalized.promptTokensDetails.cachedTokens = cachedTokens;
-    }
-  }
-  return normalized;
+  return withUsageDetails(normalized, usage);
 }
 
 function normalizeFinishReason(
@@ -589,10 +582,23 @@ function extractXmlReasoning(content: string) {
     .join("|");
   const pattern = new RegExp(`<(${tagNames})>([\\s\\S]*?)</\\1>`, "gu");
   const reasoning: string[] = [];
-  const remaining = content.replace(pattern, (_match, _tag: string, value: string) => {
+  let remaining = content.replace(pattern, (_match, _tag: string, value: string) => {
     if (value.length > 0) reasoning.push(value);
     return "";
   });
+  // A completed message can end inside an open reasoning tag. A mismatched closer
+  // is not a truncation marker for an earlier opener, so preserve that literal content.
+  const closerPattern = new RegExp(`</(?:${tagNames})>`, "gu");
+  const lastCloser = [...remaining.matchAll(closerPattern)].at(-1);
+  const from = lastCloser === undefined ? 0 : lastCloser.index + lastCloser[0].length;
+  const openerPattern = new RegExp(`<(?:${tagNames})>`, "gu");
+  openerPattern.lastIndex = from;
+  const opener = openerPattern.exec(remaining);
+  if (opener !== null) {
+    const truncated = remaining.slice(opener.index + opener[0].length);
+    if (truncated.length > 0) reasoning.push(truncated);
+    remaining = remaining.slice(0, opener.index);
+  }
   const joined = reasoning.join("\n");
   return {
     content: remaining.trim(),
@@ -687,6 +693,7 @@ async function* xmlReasoningChunks(
   stream: AsyncIterable<ChatCompletionChunk>,
 ): AsyncIterable<ChatCompletionChunk> {
   const states = new Map<number, XmlStreamState>();
+  const finished = new Set<number>();
   const templates = new Map<
     number,
     {
@@ -697,6 +704,8 @@ async function* xmlReasoningChunks(
   >();
   for await (const chunk of iterateClosing(stream)) {
     const choices = chunk.choices.flatMap((choice) => {
+      if (finished.has(choice.index)) return [choice];
+      if (choice.finishReason !== null) finished.add(choice.index);
       const value = choice.delta.content;
       const state = states.get(choice.index) ?? { buffer: "", mode: "content" };
       states.set(choice.index, state);
@@ -729,11 +738,14 @@ async function* xmlReasoningChunks(
         },
       };
       const emitted =
-        converted.content.length > 0 || converted.reasoning.length > 0 || state.buffer.length === 0;
+        converted.content.length > 0 ||
+        converted.reasoning.length > 0 ||
+        state.buffer.length === 0 ||
+        Object.keys(choice.delta).some((key) => key !== "content");
       templates.set(choice.index, { choice: normalized, chunk, emitted });
       return emitted || choice.finishReason !== null ? [normalized] : [];
     });
-    if (choices.length > 0 || chunk.choices.length === 0) {
+    if (choices.length > 0 || chunk.choices.length === 0 || chunk.usage !== undefined) {
       yield { ...chunk, choices };
     }
   }
@@ -1066,11 +1078,15 @@ export class OpenAIProvider extends BaseProvider {
                 requestOptions,
               );
         if (!isAsyncIterable(stream)) {
-          throw new TypeError(
+          throw new ProviderError(
             `${this.metadata.name} returned a non-streaming completion response.`,
+            { provider: this.metadata.name },
           );
         }
-        const chunks = mapAsyncIterable(stream, (chunk) => this.normalizeChunk(chunk));
+        const chunks = requireFinishedChoices(
+          mapAsyncIterable(stream, (chunk) => this.normalizeChunk(chunk)),
+          this.metadata.name,
+        );
         const filtered =
           this.config.quirks?.filterEmptyStreamingChunks === true
             ? filterEmptyStreamingChunks(chunks)
@@ -1093,6 +1109,11 @@ export class OpenAIProvider extends BaseProvider {
               { ...request, stream: false } as never,
               requestOptions,
             );
+      if (!isObject(response) || !Array.isArray(parseJsonObject(response).choices)) {
+        throw new ProviderError("Provider returned an invalid chat completion response.", {
+          provider: this.metadata.name,
+        });
+      }
       return this.normalizeCompletion(response);
     });
   }
@@ -1160,6 +1181,55 @@ export class OpenAIProvider extends BaseProvider {
   }
 
   override embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    if (hasEmbeddingContentParts(params.input))
+      return Promise.reject(
+        new UnsupportedParameterError("multimodal embedding input", this.metadata.name),
+      );
+    if (this.config.quirks?.localEmbeddingEncoding === true) {
+      return this.execute(async () => {
+        const { encodingFormat, providerOptions } = resolveEncodingFormat(
+          params.encodingFormat,
+          params.providerOptions,
+          this.metadata.name,
+        );
+        const response = parseJsonObject(
+          await this.client.post("/embeddings", {
+            body: compactObject({
+              dimensions: params.dimensions,
+              input: params.input,
+              model: params.model,
+              user: params.user,
+              ...providerOptions,
+            }),
+          }),
+        );
+        const data = parseJsonObjectArray(response.data).map((item, index) => {
+          const vector = item.embedding;
+          if (!isString(vector) && !(Array.isArray(vector) && vector.every(isNumber)))
+            throw new ProviderError("Invalid embedding vector", { provider: this.metadata.name });
+          return {
+            embedding: vector,
+            index: isNumber(item.index) ? item.index : index,
+            object: "embedding" as const,
+          };
+        });
+        const usage = parseOptionalJsonObject(response.usage);
+        return applyEncodingFormat(
+          {
+            data,
+            model: isString(response.model) ? response.model : params.model,
+            object: "list",
+            provider: this.metadata.name,
+            raw: response,
+            usage: {
+              promptTokens: isNumber(usage?.prompt_tokens) ? usage.prompt_tokens : 0,
+              totalTokens: isNumber(usage?.total_tokens) ? usage.total_tokens : 0,
+            },
+          },
+          encodingFormat,
+        );
+      });
+    }
     return this.execute(async () => {
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
       const response = await this.client.embeddings.create({
@@ -1334,6 +1404,7 @@ export class OpenAIProvider extends BaseProvider {
 
   override async speech(params: SpeechParams): Promise<Uint8Array> {
     this.refuseUnsupportedSpeech(params);
+    const responseFormat = params.responseFormat ?? this.config.quirks?.defaultSpeechResponseFormat;
     return this.execute(async () => {
       const requestOptions = this.mediaRequestOptions(params.providerOptions);
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
@@ -1342,9 +1413,7 @@ export class OpenAIProvider extends BaseProvider {
         model: params.model,
         voice: params.voice,
         ...includeWhen(params.instructions !== undefined, { instructions: params.instructions }),
-        ...includeWhen(params.responseFormat !== undefined, {
-          response_format: params.responseFormat,
-        }),
+        ...includeWhen(responseFormat !== undefined, { response_format: responseFormat }),
         ...includeWhen(params.speed !== undefined, { speed: params.speed }),
         ...withoutExtraQuery(params.providerOptions),
       } as never;
@@ -1525,6 +1594,10 @@ export class OpenAIProvider extends BaseProvider {
         new UnsupportedOperationError("Messages container continuity", this.metadata.name),
       );
     }
+    if (params.safeguards !== undefined)
+      return Promise.reject(
+        new UnsupportedOperationError("Messages safeguards", this.metadata.name),
+      );
     if (params.contextManagement !== undefined || (params.betas?.length ?? 0) > 0) {
       return Promise.reject(
         new UnsupportedOperationError(
@@ -1590,6 +1663,8 @@ export class OpenAIProvider extends BaseProvider {
     };
 
     const quirks = this.config.quirks;
+    if (quirks?.stopStringAsArray === true && isString(request.stop))
+      Object.assign(request, { stop: [request.stop] });
     if (
       quirks?.maxCompletionTokensAsMaxTokens === true &&
       request.max_completion_tokens !== undefined
@@ -1723,14 +1798,35 @@ export class OpenAIProvider extends BaseProvider {
 
   protected normalizeChunk<Value>(value: Value): ChatCompletionChunk {
     const response = parseJsonObject(value);
+    const error = response.error;
+    if (isObject(error) || error || response.object === "error") {
+      const details = isObject(error) ? parseJsonObject(error) : response;
+      const status = [details.status_code, details.status, details.code].find(
+        (value) => isNumber(value) && Number.isInteger(value) && value >= 400 && value <= 599,
+      );
+      throw normalizeProviderError(
+        {
+          ...details,
+          message: isString(details.message)
+            ? details.message
+            : isString(error)
+              ? error
+              : "The provider reported an error during streaming.",
+          status,
+        },
+        this.metadata.name,
+      );
+    }
+
     const groq = isObject(response.x_groq) ? parseJsonObject(response.x_groq) : undefined;
     const usage = normalizeUsage(response.usage ?? groq?.usage);
     const normalized: ChatCompletionChunk = {
       choices: (Array.isArray(response.choices) ? response.choices : []).flatMap((entry) => {
         if (!isObject(entry)) return [];
         const choice = parseJsonObject(entry);
-        if (!isObject(choice.delta)) return [];
-        const delta = parseJsonObject(choice.delta);
+        if (!isObject(choice.delta) && choice.finish_reason == null && choice.finishReason == null)
+          return [];
+        const delta = isObject(choice.delta) ? parseJsonObject(choice.delta) : {};
         const extraContent = delta.extra_content ?? delta.extraContent;
         let content = isString(delta.content) || delta.content === null ? delta.content : undefined;
         let reasoning = delta.reasoning ?? delta.reasoning_content;

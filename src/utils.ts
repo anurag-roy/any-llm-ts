@@ -168,6 +168,7 @@ class ClosingMappedAsyncIterator<TInput, TOutput>
   implements AsyncIterable<TOutput>, AsyncIterator<TOutput>
 {
   private closed = false;
+  private closing: Promise<void> | undefined;
   private iterator: AsyncIterator<TInput> | undefined;
 
   constructor(
@@ -205,11 +206,13 @@ class ClosingMappedAsyncIterator<TInput, TOutput>
     return asyncIteratorDone;
   }
 
-  private async close(): Promise<void> {
-    if (this.closed) return;
+  private close(): Promise<void> {
     this.closed = true;
-    if (this.iterator !== undefined) await closeAsyncIterableQuietly(this.iterator);
-    await closeAsyncIterableQuietly(this.source);
+    this.closing ??= Promise.resolve().then(async () => {
+      if (this.iterator !== undefined) await closeAsyncIterableQuietly(this.iterator);
+      if (!Object.is(this.iterator, this.source)) await closeAsyncIterableQuietly(this.source);
+    });
+    return this.closing;
   }
 }
 
@@ -217,6 +220,7 @@ class ProducingClosingAsyncIterator<TInput, TOutput>
   implements AsyncIterable<TOutput>, AsyncIterator<TOutput>
 {
   private closed = false;
+  private closing: Promise<void> | undefined;
   private iterator: AsyncIterator<TOutput> | undefined;
 
   constructor(
@@ -249,11 +253,13 @@ class ProducingClosingAsyncIterator<TInput, TOutput>
     return asyncIteratorDone;
   }
 
-  private async close(): Promise<void> {
-    if (this.closed) return;
+  private close(): Promise<void> {
     this.closed = true;
-    if (this.iterator !== undefined) await closeAsyncIterableQuietly(this.iterator);
-    await closeAsyncIterableQuietly(this.source);
+    this.closing ??= Promise.resolve().then(async () => {
+      if (this.iterator !== undefined) await closeAsyncIterableQuietly(this.iterator);
+      if (!Object.is(this.iterator, this.source)) await closeAsyncIterableQuietly(this.source);
+    });
+    return this.closing;
   }
 }
 
@@ -287,6 +293,45 @@ export function produceClosingAsyncIterable<TInput, TOutput>(
   produce: (source: AsyncIterable<TInput>) => AsyncIterable<TOutput>,
 ): AsyncIterable<TOutput> {
   return new ProducingClosingAsyncIterator(source, produce);
+}
+
+/** Cancel the underlying HTTP request before awaiting iterator.return(), including an in-flight read. */
+export function abortOnStreamReturn<T>(
+  source: AsyncIterable<T>,
+  controller: AbortController,
+): AsyncIterable<T> {
+  const iterator = source[Symbol.asyncIterator]();
+  let cancelled = false;
+  let finished = false;
+  const isCancelled = () => cancelled;
+  let closing: Promise<IteratorResult<T>> | undefined;
+  const owned: AsyncIterable<T> & AsyncIterator<T> = {
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+    async next() {
+      if (isCancelled()) return asyncIteratorDone;
+      try {
+        const result = await iterator.next();
+        finished = result.done === true;
+        return isCancelled() ? asyncIteratorDone : result;
+      } catch (error) {
+        if (isCancelled()) return asyncIteratorDone;
+        throw error;
+      }
+    },
+    return() {
+      cancelled = true;
+      if (!finished) controller.abort();
+      closing ??= Promise.resolve().then(async () => {
+        await closeAsyncIterableQuietly(iterator);
+        if (!Object.is(iterator, source)) await closeAsyncIterableQuietly(source);
+        return asyncIteratorDone;
+      });
+      return closing;
+    },
+  };
+  return owned;
 }
 
 export function timeoutMilliseconds(timeout: number | undefined): number | undefined {

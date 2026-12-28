@@ -137,15 +137,21 @@ export function parseResponse<T>(
   response: Response,
   format: StructuredOutputFormat<T>,
 ): ParsedResponse<T> {
-  const outputParsed =
-    response.output_text.length === 0 ? null : format.parse(JSON.parse(response.output_text));
+  let outputParsed: T | null = null;
   const output = response.output.map((item) => {
-    if (item.type !== "message") return item;
+    if (
+      item.type !== "message" ||
+      (item.phase !== undefined && item.phase !== null && item.phase !== "final_answer")
+    )
+      return item;
     return {
       ...item,
-      content: item.content.map((content) =>
-        content.type === "output_text" ? { ...content, parsed: outputParsed } : content,
-      ),
+      content: item.content.map((content) => {
+        if (content.type !== "output_text") return content;
+        const parsed = content.text.length === 0 ? null : format.parse(JSON.parse(content.text));
+        outputParsed ??= parsed;
+        return { ...content, parsed };
+      }),
     };
   });
   // SAFETY: The provider contract establishes the asserted representation at this boundary.

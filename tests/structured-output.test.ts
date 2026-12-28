@@ -469,3 +469,52 @@ describe("typed structured outputs", () => {
     });
   });
 });
+
+it("parses final Responses JSON without parsing commentary", () => {
+  const result = parseResponse(
+    {
+      created_at: 1,
+      error: null,
+      id: "response",
+      incomplete_details: null,
+      instructions: null,
+      metadata: null,
+      model: "model",
+      object: "response",
+      output: [
+        {
+          type: "message",
+          id: "commentary",
+          role: "assistant",
+          status: "completed",
+          phase: "commentary",
+          content: [{ type: "output_text", annotations: [], text: "Working on that." }],
+        },
+        {
+          type: "message",
+          id: "final",
+          role: "assistant",
+          status: "completed",
+          phase: "final_answer",
+          content: [{ type: "output_text", annotations: [], text: '{"answer":42}' }],
+        },
+      ],
+      output_text: 'Working on that.{"answer":42}',
+      parallel_tool_calls: false,
+      temperature: null,
+      tool_choice: "auto",
+      tools: [],
+      top_p: null,
+    },
+    format,
+  );
+  expect(result.output_parsed).toEqual({ answer: 42 });
+  expect(result.output[0]).toMatchObject({
+    phase: "commentary",
+    content: [{ text: "Working on that." }],
+  });
+  expect(result.output[1]).toMatchObject({
+    phase: "final_answer",
+    content: [{ parsed: { answer: 42 } }],
+  });
+});

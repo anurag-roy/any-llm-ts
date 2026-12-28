@@ -1,13 +1,13 @@
 import { isBoolean, isFunction } from "../src/utils.js";
 import { describe, expect, it } from "vitest";
 
+import syncLedger from "../parity/upstream-sync.json" with { type: "json" };
 import sourceParity from "../parity/python-source.json" with { type: "json" };
 import * as publicApi from "../src/index.js";
 import { AnyLLM } from "../src/index.js";
 import type { ProviderCapabilities } from "../src/index.js";
 
 const knownProviderGaps = [] as const;
-
 const knownOperationGaps = [] as const;
 
 const knownCapabilityGaps = {
@@ -18,6 +18,13 @@ const knownCapabilityGaps = {
 } satisfies Partial<Record<keyof ProviderCapabilities, readonly string[]>>;
 
 describe("Python source parity contract", () => {
+  it("keeps the source manifest at the fully dispositioned inventory cutoff", () => {
+    expect(syncLedger.inventoryThrough).toBe(sourceParity.source.commit);
+    expect(syncLedger.entries).toHaveLength(133);
+    expect(new Set(syncLedger.entries.map((entry) => entry.sha)).size).toBe(133);
+    expect(syncLedger.entries.filter((entry) => entry.status === "pending")).toEqual([]);
+  });
+
   it("tracks the exact provider-name gap", () => {
     const implemented = new Set(AnyLLM.getSupportedProviders());
     const missing = sourceParity.providers.filter((provider) => !implemented.has(provider));
@@ -26,7 +33,7 @@ describe("Python source parity contract", () => {
     );
 
     expect(missing).toEqual(knownProviderGaps);
-    expect(unexpected).toEqual([]);
+    expect(unexpected.toSorted()).toEqual([]);
   });
 
   it("tracks the exact stateless-operation gap", () => {
