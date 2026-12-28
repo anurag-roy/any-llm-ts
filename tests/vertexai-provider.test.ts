@@ -24,6 +24,7 @@ function fakeVertexAI() {
     list: vi.fn(),
   };
   const models = {
+    countTokens: vi.fn().mockResolvedValue({ totalTokens: 0 }),
     embedContent: vi.fn(),
     generateContent: vi.fn(),
     generateContentStream: vi.fn(),

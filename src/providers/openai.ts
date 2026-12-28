@@ -1,3 +1,8 @@
+import {
+  applyEncodingFormat,
+  resolveEncodingFormat,
+  hasEmbeddingContentParts,
+} from "../embedding.js";
 import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
@@ -15,6 +20,7 @@ import {
   InvalidRequestError,
   MissingApiKeyError,
   normalizeProviderError,
+  ProviderError,
   UnsupportedOperationError,
   UnsupportedParameterError,
 } from "../errors.js";
@@ -152,6 +158,7 @@ interface OpenAIProviderQuirks {
   defaultModelOwner?: string;
   defaultSpeechResponseFormat?: SpeechParams["responseFormat"];
   stopStringAsArray?: boolean;
+  localEmbeddingEncoding?: boolean;
   filterEmptyStreamingChunks?: boolean;
   finishReasonMap?: Record<string, Exclude<FinishReason, null>>;
   maxCompletionTokensAsMaxTokens?: boolean;
@@ -1162,6 +1169,55 @@ export class OpenAIProvider extends BaseProvider {
   }
 
   override embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    if (hasEmbeddingContentParts(params.input))
+      return Promise.reject(
+        new UnsupportedParameterError("multimodal embedding input", this.metadata.name),
+      );
+    if (this.config.quirks?.localEmbeddingEncoding === true) {
+      return this.execute(async () => {
+        const { encodingFormat, providerOptions } = resolveEncodingFormat(
+          params.encodingFormat,
+          params.providerOptions,
+          this.metadata.name,
+        );
+        const response = parseJsonObject(
+          await this.client.post("/embeddings", {
+            body: compactObject({
+              dimensions: params.dimensions,
+              input: params.input,
+              model: params.model,
+              user: params.user,
+              ...providerOptions,
+            }),
+          }),
+        );
+        const data = parseJsonObjectArray(response.data).map((item, index) => {
+          const vector = item.embedding;
+          if (!isString(vector) && !(Array.isArray(vector) && vector.every(isNumber)))
+            throw new ProviderError("Invalid embedding vector", { provider: this.metadata.name });
+          return {
+            embedding: vector,
+            index: isNumber(item.index) ? item.index : index,
+            object: "embedding" as const,
+          };
+        });
+        const usage = parseOptionalJsonObject(response.usage);
+        return applyEncodingFormat(
+          {
+            data,
+            model: isString(response.model) ? response.model : params.model,
+            object: "list",
+            provider: this.metadata.name,
+            raw: response,
+            usage: {
+              promptTokens: isNumber(usage?.prompt_tokens) ? usage.prompt_tokens : 0,
+              totalTokens: isNumber(usage?.total_tokens) ? usage.total_tokens : 0,
+            },
+          },
+          encodingFormat,
+        );
+      });
+    }
     return this.execute(async () => {
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
       const response = await this.client.embeddings.create({

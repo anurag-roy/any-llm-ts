@@ -454,3 +454,18 @@ describe("Gemini Interactions Responses streaming", () => {
     expect(closed).toBe(true);
   });
 });
+
+it("omits unknown cache reads from serialized usage but preserves explicit zero", () => {
+  const missing = convertInteractionToResponse(
+    interaction({ usage: { total_input_tokens: 5, total_output_tokens: 2 } }),
+  );
+  const zero = convertInteractionToResponse(
+    interaction({
+      usage: { total_input_tokens: 5, total_output_tokens: 2, total_cached_tokens: 0 },
+    }),
+  );
+  expect(JSON.parse(JSON.stringify(missing.usage)).input_tokens_details).not.toHaveProperty(
+    "cached_tokens",
+  );
+  expect(JSON.parse(JSON.stringify(zero.usage)).input_tokens_details.cached_tokens).toBe(0);
+});

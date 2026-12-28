@@ -356,7 +356,8 @@ export interface EmbeddingResponse {
 }
 
 export interface EmbeddingParams {
-  input: number[] | number[][] | string | string[];
+  /** Each nested content-part array is embedded as one vector, when supported by the adapter. */
+  input: number[] | number[][] | string | string[] | (string | MessageContentPart[])[];
   model: string;
   dimensions?: number;
   encodingFormat?: "base64" | "float";
@@ -1164,6 +1165,8 @@ export type ProviderTier = "community" | "verified";
 export interface ProviderMetadata {
   apiBase?: string;
   capabilities: ProviderCapabilities;
+  /** Optional media modalities accepted within a single embedding input. */
+  embeddingInputModalities?: ("image" | "audio" | "video")[];
   configuration: ProviderConfiguration;
   displayName: string;
   documentationUrl: string;

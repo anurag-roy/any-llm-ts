@@ -1,3 +1,4 @@
+import { isString } from "../src/utils.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -279,4 +280,47 @@ describe("Cohere provider listModels", () => {
     const provider = new CohereProvider({ apiKey: "secret" }, fetch);
     await expect(provider.listModels()).rejects.toBeInstanceOf(InvalidRequestError);
   });
+});
+
+it("splits text embeddings at 96 and checks/realigns each returned index", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_url, init) => {
+    if (!isString(init?.body)) throw new TypeError("expected JSON body");
+    const body = JSON.parse(init.body);
+    const texts: string[] = body.input;
+    return Response.json({
+      object: "list",
+      model: "embed",
+      data: texts
+        .map((text, index) => ({ object: "embedding", index, embedding: [Number(text)] }))
+        .reverse(),
+      usage: { prompt_tokens: texts.length, total_tokens: texts.length },
+    });
+  });
+  const provider = new CohereProvider({
+    apiKey: "secret",
+    clientOptions: { fetch },
+    maxRetries: 0,
+  });
+  const input = Array.from({ length: 193 }, (_, index) => String(index));
+  const result = await provider.embedding({ model: "embed", input, encodingFormat: "float" });
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(result.data.map((item) => item.embedding)).toEqual(input.map((text) => [Number(text)]));
+  expect(result.data.map((item) => item.index)).toEqual(input.map(Number));
+  expect(result.usage.totalTokens).toBe(193);
+  const bad = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({
+      object: "list",
+      model: "embed",
+      data: [{ object: "embedding", index: 0, embedding: [1] }],
+      usage: { prompt_tokens: 1, total_tokens: 1 },
+    }),
+  );
+  const broken = new CohereProvider({
+    apiKey: "secret",
+    clientOptions: { fetch: bad },
+    maxRetries: 0,
+  });
+  await expect(
+    broken.embedding({ model: "embed", input: ["one", "two"], encodingFormat: "float" }),
+  ).rejects.toBeInstanceOf(ProviderError);
 });

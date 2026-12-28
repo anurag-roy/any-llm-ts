@@ -167,3 +167,30 @@ describe("ChatCompletionAccumulator", () => {
     expect(completion.systemFingerprint).toBe("fp");
   });
 });
+
+it("preserves unique streamed citations per choice", () => {
+  const result = accumulateChunks([
+    chunk({
+      choices: [
+        {
+          index: 0,
+          finishReason: null,
+          delta: { content: "answer", citations: [{ url: "https://one", title: "One" }] },
+        },
+      ],
+    }),
+    chunk({
+      choices: [
+        {
+          index: 0,
+          finishReason: "stop",
+          delta: { citations: [{ url: "https://one" }, { url: "https://two", title: "Two" }] },
+        },
+      ],
+    }),
+  ]);
+  expect(result.choices[0]?.message.citations).toEqual([
+    { url: "https://one", title: "One" },
+    { url: "https://two", title: "Two" },
+  ]);
+});

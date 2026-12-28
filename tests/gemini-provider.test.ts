@@ -36,6 +36,7 @@ import type {
 } from "../src/types.js";
 
 interface FakeModels {
+  countTokens: ReturnType<typeof vi.fn>;
   embedContent: ReturnType<typeof vi.fn>;
   generateContent: ReturnType<typeof vi.fn>;
   generateContentStream: ReturnType<typeof vi.fn>;
@@ -59,6 +60,7 @@ function fakeGemini(
   cacheOverrides: Partial<FakeCaches> = {},
 ) {
   const models: FakeModels = {
+    countTokens: vi.fn().mockResolvedValue({ totalTokens: 0 }),
     embedContent: vi.fn(),
     generateContent: vi.fn(),
     generateContentStream: vi.fn(),
@@ -629,7 +631,12 @@ describe("Gemini provider", () => {
           {
             content: { parts: [{ text: "It is sunny." }], role: "model" },
             finishReason: GeminiFinishReason.STOP,
-            groundingMetadata: { webSearchQueries: ["weather paris"] },
+            groundingMetadata: {
+              webSearchQueries: ["weather paris"],
+              groundingChunks: [
+                { web: { uri: "https://example.test/weather", title: "Weather source" } },
+              ],
+            },
             index: 0,
           },
         ],
@@ -651,6 +658,9 @@ describe("Gemini provider", () => {
     });
     // SAFETY: stream is set, so completion returns AsyncIterable.
     const chunks = await collect(result as AsyncIterable<ChatCompletionChunk>);
+    expect(chunks[0]?.choices[0]?.delta.citations).toEqual([
+      { url: "https://example.test/weather", title: "Weather source" },
+    ]);
     expect(chunks.at(-1)?.usage).toEqual({
       completionTokens: 5,
       promptTokens: 20,
@@ -2709,4 +2719,169 @@ describe("Gemini native completion stream termination", () => {
     for await (const chunk of complete) received.push(chunk);
     expect(received[0]?.choices[0]?.delta.content).toBe("hello");
   });
+});
+
+describe("upstream Gemini embedding and replay contracts", () => {
+  it("keeps each multimodal input as one content and uses actual count fallback with HTTP options only", async () => {
+    const sdk = fakeGemini({
+      embedContent: vi.fn().mockResolvedValue({ embeddings: [{ values: [1] }, { values: [2] }] }),
+      countTokens: vi.fn().mockResolvedValue({ totalTokens: 19 }),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    expect(provider.metadata.embeddingInputModalities).toEqual(["image", "audio", "video"]);
+    expect(AnyLLM.getProviderMetadata("gemini").embeddingInputModalities).toEqual([
+      "image",
+      "audio",
+      "video",
+    ]);
+    const result = await provider.embedding({
+      model: "gemini-embedding-2",
+      input: [
+        "plain",
+        [
+          { type: "text", text: "caption" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+          { type: "input_audio", input_audio: { data: "AAAA", format: "wav" } },
+          { type: "file", file: { file_data: "data:video/mp4;base64,AAAA" } },
+        ],
+      ],
+      dimensions: 1,
+      providerOptions: { httpOptions: { timeout: 5000 }, taskType: "RETRIEVAL_DOCUMENT" },
+    });
+    const contents = [
+      { parts: [{ text: "plain" }] },
+      {
+        parts: [
+          { text: "caption" },
+          { inlineData: { data: "AAAA", mimeType: "image/png" } },
+          { inlineData: { data: "AAAA", mimeType: "audio/wav" } },
+          { inlineData: { data: "AAAA", mimeType: "video/mp4" } },
+        ],
+      },
+    ];
+    expect(sdk.models.embedContent).toHaveBeenCalledWith({
+      model: "gemini-embedding-2",
+      contents,
+      config: {
+        outputDimensionality: 1,
+        httpOptions: { timeout: 5000 },
+        taskType: "RETRIEVAL_DOCUMENT",
+      },
+    });
+    expect(sdk.models.countTokens).toHaveBeenCalledWith({
+      model: "gemini-embedding-2",
+      contents,
+      config: { httpOptions: { timeout: 5000 } },
+    });
+    expect(result.usage).toEqual({ promptTokens: 19, totalTokens: 19 });
+    expect(result.data.map((item) => item.embedding)).toEqual([[1], [2]]);
+  });
+  it("prefers reported zero and sums per-vector token statistics without extra count request", async () => {
+    const embedContent = vi
+      .fn()
+      .mockResolvedValueOnce({
+        usageMetadata: { promptTokenCount: 0 },
+        embeddings: [{ values: [1], statistics: { tokenCount: 99 } }],
+      })
+      .mockResolvedValueOnce({
+        embeddings: [
+          { values: [1], statistics: { tokenCount: 3 } },
+          { values: [2], statistics: { tokenCount: 5 } },
+        ],
+      });
+    const sdk = fakeGemini({ embedContent });
+    const provider = new GeminiProvider({}, sdk.client);
+    expect((await provider.embedding({ model: "embed", input: "hi" })).usage.totalTokens).toBe(0);
+    expect(
+      (await provider.embedding({ model: "embed", input: ["a", "b"] })).usage.totalTokens,
+    ).toBe(8);
+    expect(sdk.models.countTokens).not.toHaveBeenCalled();
+  });
+  it("replays assistant text/refusal parts and returns grounded source citations", async () => {
+    const sdk = fakeGemini({
+      generateContent: vi.fn().mockResolvedValue(
+        response({
+          candidates: [
+            {
+              content: { parts: [{ text: "grounded" }] },
+              finishReason: GeminiFinishReason.STOP,
+              groundingMetadata: {
+                groundingChunks: [
+                  { web: { uri: "https://example.test", title: "Source" } },
+                  { web: { uri: "https://example.test/2" } },
+                  { retrievedContext: { uri: "gs://private" } },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    const out = await provider.completion({
+      model: "gemini",
+      messages: [
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "previous " },
+            { type: "refusal", refusal: "refusal" },
+          ],
+        },
+        { role: "user", content: "continue" },
+      ],
+    });
+    expect(sdk.models.generateContent.mock.calls[0]?.[0].contents[0]).toEqual({
+      role: "model",
+      parts: [{ text: "previous refusal" }],
+    });
+    expect(out).toMatchObject({
+      choices: [
+        {
+          message: {
+            citations: [
+              { url: "https://example.test", title: "Source" },
+              { url: "https://example.test/2", title: "https://example.test/2" },
+            ],
+          },
+        },
+      ],
+    });
+  });
+  it("rejects multimodal embedding input on unsupported public adapters before sending", async () => {
+    const fetch = vi.fn<typeof globalThis.fetch>();
+    const provider = AnyLLM.create("openai", { apiKey: "test", clientOptions: { fetch } });
+    await expect(
+      provider.embedding({ model: "embed", input: [[{ type: "text", text: "hello" }]] }),
+    ).rejects.toBeInstanceOf(UnsupportedParameterError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("forwards embedding count failures through provider error normalization", async () => {
+    const sdk = fakeGemini({
+      embedContent: vi.fn().mockResolvedValue({ embeddings: [{ values: [1] }] }),
+      countTokens: vi.fn().mockRejectedValue({ status: 429, message: "slow" }),
+    });
+    await expect(
+      new GeminiProvider({}, sdk.client).embedding({ model: "embed", input: "hi" }),
+    ).rejects.toBeInstanceOf(RateLimitError);
+  });
+});
+
+it("uses the same tool and structured-output converters in Gemini batch records", async () => {
+  const create = vi.fn().mockResolvedValue({ name: "batches/one", state: "JOB_STATE_PENDING" });
+  const sdk = fakeGemini({}, { create });
+  await new GeminiProvider({}, sdk.client).createBatch({
+    endpoint: "/v1/chat/completions",
+    inputFilePath: fileURLToPath(new URL("./fixtures/gemini-batch-tools.jsonl", import.meta.url)),
+  });
+  expect(create.mock.calls[0]?.[0].src).toMatchObject([
+    {
+      config: {
+        tools: [{ functionDeclarations: [{ name: "lookup" }] }],
+        toolConfig: { functionCallingConfig: { mode: "ANY", allowedFunctionNames: ["lookup"] } },
+        responseMimeType: "application/json",
+        responseJsonSchema: { type: "object" },
+      },
+    },
+  ]);
 });

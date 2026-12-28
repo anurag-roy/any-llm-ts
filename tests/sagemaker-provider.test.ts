@@ -340,3 +340,15 @@ describe("SageMaker provider", () => {
     });
   });
 });
+
+it("accepts bare TEI list-of-vectors and falls back to input word count", async () => {
+  const send = vi.fn().mockResolvedValue({ Body: JSON.stringify([[0.25, 0.5]]) });
+  const result = await new SageMakerProvider({}, fakeClient(send)).embedding({
+    model: "tei",
+    input: "hello world",
+  });
+  expect(result).toMatchObject({
+    data: [{ index: 0, embedding: [0.25, 0.5] }],
+    usage: { promptTokens: 2, totalTokens: 2 },
+  });
+});

@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  AnyLLM,
   AuthenticationError,
   BatchNotCompleteError,
   MissingApiKeyError,
@@ -1665,3 +1666,38 @@ describe("per-instance unified exceptions", () => {
     expect(create.mock.calls[0]?.[0].messages[0]).toEqual({ content: "Be brief.", role: "system" });
   });
 });
+
+it.each(["sambanova", "together", "lmstudio"])(
+  "encodes local float vectors for %s without forwarding encoding_format",
+  async (name) => {
+    const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async () =>
+      Response.json({
+        data: [{ embedding: [1, 2], index: 0, object: "embedding" }],
+        model: "embed",
+        object: "list",
+        usage: { prompt_tokens: 2, total_tokens: 2 },
+      }),
+    );
+    const provider = AnyLLM.create(name, {
+      apiKey: "test",
+      clientOptions: { fetch },
+      maxRetries: 0,
+    });
+    const encoded = await provider.embedding({
+      model: "embed",
+      input: "hi",
+      encodingFormat: "base64",
+      providerOptions: { encoding_format: "base64" },
+    });
+    expect(encoded.data[0]?.embedding).toBe("AACAPwAAAEA=");
+    const requestBody = fetch.mock.calls[0]?.[1]?.body;
+    if (!isString(requestBody)) throw new TypeError("expected JSON body");
+    expect(JSON.parse(requestBody)).not.toHaveProperty("encoding_format");
+    const plain = await provider.embedding({
+      model: "embed",
+      input: "hi",
+      encodingFormat: "float",
+    });
+    expect(plain.data[0]?.embedding).toEqual([1, 2]);
+  },
+);

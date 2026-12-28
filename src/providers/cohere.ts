@@ -3,7 +3,15 @@ import type { JsonObject, JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonObjectArray, parseOptionalJsonObject } from "../utils.js";
 import { compactObject, isBoolean, isNumber, isObject, isString } from "../utils.js";
 import { MissingApiKeyError, ProviderError } from "../errors.js";
-import type { Model, ProviderOptions, RerankMeta, RerankParams, RerankResponse } from "../types.js";
+import type {
+  EmbeddingParams,
+  EmbeddingResponse,
+  Model,
+  ProviderOptions,
+  RerankMeta,
+  RerankParams,
+  RerankResponse,
+} from "../types.js";
 import { getEnvironmentVariable } from "../utils.js";
 import { OpenAIProvider } from "./openai.js";
 
@@ -146,6 +154,64 @@ export class CohereProvider extends OpenAIProvider {
     this.apiKey = apiKey;
     this.fetch = fetchImplementation;
     this.rootApiBase = root;
+  }
+
+  override async embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    const { batching, ...providerOptions } = params.providerOptions ?? {};
+    const inputs = params.input;
+    const textOnly =
+      (isString(inputs) || (Array.isArray(inputs) && inputs.every(isString))) &&
+      (providerOptions.images === undefined ||
+        providerOptions.images === null ||
+        (Array.isArray(providerOptions.images) && providerOptions.images.length === 0)) &&
+      (providerOptions.inputs === undefined ||
+        providerOptions.inputs === null ||
+        (Array.isArray(providerOptions.inputs) && providerOptions.inputs.length === 0));
+    if (!textOnly) return super.embedding({ ...params, providerOptions });
+    const texts = isString(inputs) ? [inputs] : inputs;
+    const batches: string[][] = [];
+    if (batching === false || texts.length <= 96) batches.push(texts);
+    else
+      for (let index = 0; index < texts.length; index += 96)
+        batches.push(texts.slice(index, index + 96));
+    const data: EmbeddingResponse["data"] = [];
+    let promptTokens = 0,
+      totalTokens = 0,
+      model = params.model;
+    const raw: unknown[] = [];
+    for (const [batchIndex, batch] of batches.entries()) {
+      const response = await super.embedding({
+        ...params,
+        input: isString(inputs) ? inputs : batch,
+        providerOptions,
+      });
+      const indexes = new Set(response.data.map((item) => item.index));
+      if (
+        response.data.length !== batch.length ||
+        indexes.size !== batch.length ||
+        response.data.some(
+          (item) => !Number.isInteger(item.index) || item.index < 0 || item.index >= batch.length,
+        )
+      )
+        throw new ProviderError(
+          `Cohere returned misaligned embeddings for ${batch.length} inputs in batch ${batchIndex + 1}.`,
+          { provider: "cohere" },
+        );
+      const sorted = response.data.toSorted((left, right) => left.index - right.index);
+      for (const item of sorted) data.push({ ...item, index: data.length });
+      promptTokens += response.usage.promptTokens;
+      totalTokens += response.usage.totalTokens;
+      model = response.model;
+      raw.push(response.raw);
+    }
+    return {
+      data,
+      model,
+      object: "list",
+      provider: "cohere",
+      usage: { promptTokens, totalTokens },
+      raw: batches.length === 1 ? raw[0] : raw,
+    };
   }
 
   override listModels(providerOptions: JsonObject = {}): Promise<Model[]> {

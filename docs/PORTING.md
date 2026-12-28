@@ -124,6 +124,13 @@ are retained, and batch records forward tool/stop/thinking options. Mistral repl
 reasoning as native thinking content. The bridge thinking marker is a synthetic client-side
 identifier, not an authenticated signature, and is stripped before provider dispatch.
 
+The seventh catch-up batch adds Gemini content-part embedding inputs, usage fallback via
+countTokens, normalized grounded citations, assistant text/refusal replay and complete batch
+tool/output options. Cohere batches text-only lists with per-index validation; SambaNova,
+Together and LM Studio return locally encoded float32 base64 data without forwarding an unsupported
+encoding parameter; SageMaker accepts bare TEI vectors. Voyage API-base handling is covered by
+SDK wire regression. The Gemini JS SDK still does not expose a supported redirect hook.
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

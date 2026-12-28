@@ -251,9 +251,9 @@
     {
       "sha": "edc4172f0dce9e43618a3058c08c491db282ea82",
       "subject": "fix(cohere): split embedding inputs into batches of 96 (#1695)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Cohere OpenAI compatibility embedding adapter splits text-only lists at 96; preserves batching:false escape and does not repeat separate media/source inputs. Sequential requests bound work and maintain order."
     },
     {
       "sha": "0d7af4c8029fa7517ea0812fbc2d057d89edd03f",
@@ -503,9 +503,9 @@
     {
       "sha": "243660f170b73e14f957e01e07a369f07f474e7f",
       "subject": "fix(gemini): accept assistant content given as text parts (#1689)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Gemini assistant text/refusal part lists (without tool calls) are joined into model text, preserving refusal; regression exercises wire conversion."
     },
     {
       "sha": "d93a4068f5bfe0cd1686f8d35356bb4bab5c4541",
@@ -531,9 +531,9 @@
     {
       "sha": "d8ea01d341ceac82c0f573f51ace491cd36eb4c8",
       "subject": "feat(embedding): accept image, audio and video content parts in embedding inputs (Gemini) (#1722)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "EmbeddingParams accepts one nested list of text/image/audio/file/video parts per vector, retains existing token-ID inputs for compatible providers. Native Gemini metadata advertises media modalities; validates parts, preserves batch grouping and rejects unsupported adapters. Installed JS SDK wire code groups Content correctly and Vertex predict remains text-only."
     },
     {
       "sha": "bdacd74f644892b446261f6def64fb7b3fbb9931",
@@ -573,30 +573,30 @@
     {
       "sha": "7d6341107d79c0fe8ce7c5e59a00fc636718eae8",
       "subject": "fix(sambanova): honor encoding_format in embeddings (#1756)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "SambaNova uses raw compatible /embeddings to avoid OpenAI JS SDK injecting unsupported base64 option, applies shared float32 local encoding and validates vectors; wire test."
     },
     {
       "sha": "5d9a994f2859cea09a0fdaf7e1edc29b49bba7ba",
       "subject": "fix(together): handle encoding_format in embeddings (#1757)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Together compatible /embeddings uses same raw local float encoding path to avoid provider encoding option; wire test."
     },
     {
       "sha": "d20316c5626c7fcf36c80319ad2e1809a986c2c7",
       "subject": "fix(gemini): report embedding token usage (#1752)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Uses SDK-exposed usageMetadata prompt count including zero, else sums embedding statistics, else countTokens same content/model with only HTTP options/abort signal. Installed JS SDK strips top-level embedding usage metadata on developer API; documented fallback as an additional request. Tests cover all branches and error mapping."
     },
     {
       "sha": "43fa40cb19a1256ff3fd9f6d89d08a7e416495d5",
       "subject": "fix(voyage): pass api_base to the client (#1759)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Voyage already forwarded configured apiBase; normalize trailing slashes at SDK boundary and verify actual fetch URL with custom path. Installed JS SDK joins paths safely."
     },
     {
       "sha": "4e632b68d697ef04dd18b4c75166a9e5a042904e",
@@ -643,9 +643,9 @@
     {
       "sha": "4033f70daef65a806ee8b847a262b0e5f2a4b3d3",
       "subject": "fix(sagemaker): read embeddings from Text Embeddings Inference endpoints (#1793)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "SageMaker accepts bare TEI list-of-vectors and numeric vector responses, keeps fallback word count on nonobject body; regression."
     },
     {
       "sha": "5b6f3c262e70f535174abd585c12597ab2fd5093",
@@ -734,16 +734,16 @@
     {
       "sha": "7c2476ec15ffcc97ed91071e6bb13a92b31d58e3",
       "subject": "fix(lmstudio): honor encoding_format in embeddings (#1769)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "LM Studio uses raw compatible /embeddings and common local float32 base64 encoding, avoids SDK-injected encoding_format; wire test."
     },
     {
       "sha": "80ff2629f668bbd83792b2ecca49f233ca1b100f",
       "subject": "feat(gemini): return the web sources behind a grounded answer (#1764)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Maps Gemini candidate grounding web sources into existing idiomatic normalized citations fields (instead of introducing second annotation representation). Delta citations and per-choice accumulator preserve/deduplicate URLs; regression covers nonstream and stream."
     },
     {
       "sha": "f7b31234262ba754f1e3ef593665d1a92a65e480",
@@ -811,9 +811,9 @@
     {
       "sha": "6c2dde594c3cb72b167aa70b90c7086016ba095a",
       "subject": "fix(embedding): map errors in top-level async helper (#1806)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Top-level TS embedding() already creates AnyLLM and calls public .embedding(), not private adapter internals. Added injected HTTP 429 top-level regression."
     },
     {
       "sha": "4f1287f697f57f7562a6282b9e6da216648a184e",
@@ -909,16 +909,16 @@
     {
       "sha": "c5d2ec4b29010e799ccea1b6083e8507f94bb2c6",
       "subject": "fix(gemini): preserve omitted cache reads in Responses (#1887)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Response SDK type still requires numeric cached_tokens; preserve compatibility accessor default zero when unknown but make it non-enumerable, matching upstream omitted serialization; explicit 0 remains serialized."
     },
     {
       "sha": "efbfa2677e6dcb3bdc3cf0b60174bab4a4cb931f",
       "subject": "fix(cohere): reject misaligned embedding batches (#1838)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Cohere response must contain one unique in-range index for each text input in each batch; reorder by index, reindex global result and sum usage; misalignment regression."
     },
     {
       "sha": "7d800b14b4842ddb412601c08496d41e1ea49225",
@@ -930,9 +930,9 @@
     {
       "sha": "7e63caa6b5cb0009c7732e937a62874e58e627b7",
       "subject": "fix(gemini): forward tools, tool_choice and response_format in batch requests (#1827)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Gemini inlined batch records use the same tool/toolChoice/server invocation and responseFormat conversion helpers as live requests; JSONL regression."
     }
   ]
 }

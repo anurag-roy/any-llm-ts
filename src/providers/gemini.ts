@@ -13,6 +13,9 @@ import {
   GoogleGenAI,
   JobState,
   type Content,
+  type Candidate,
+  type EmbedContentConfig,
+  type EmbedContentResponse,
   type BatchJob,
   type GenerateContentConfig,
   type Language,
@@ -67,6 +70,7 @@ import type {
   ListBatchesParams,
   ListFilesParams,
   Model,
+  MessageCitation,
   ProviderCapabilities,
   ProviderMetadata,
   ProviderOptions,
@@ -815,7 +819,25 @@ function assistantParts(
   const skipEmptyText =
     (replayedCode.length > 0 || hasToolCalls) &&
     (message.content === null || (isString(message.content) && message.content.length === 0));
-  const content = skipEmptyText ? [] : contentParts(message.content, provider);
+  const content = skipEmptyText
+    ? []
+    : Array.isArray(message.content) &&
+        !hasToolCalls &&
+        message.content.every((part) => part.type === "text" || part.type === "refusal")
+      ? [
+          {
+            text: message.content
+              .map((part) =>
+                part.type === "text" && "text" in part && isString(part.text)
+                  ? part.text
+                  : "refusal" in part && isString(part.refusal)
+                    ? part.refusal
+                    : "",
+              )
+              .join(""),
+          },
+        ]
+      : contentParts(message.content, provider);
   if (messageSignature !== undefined) {
     const signedPart = [...content].reverse().find((part) => part.text !== undefined);
     if (signedPart !== undefined) signedPart.thoughtSignature = messageSignature;
@@ -1198,6 +1220,101 @@ function tokensByModality(
   return totals;
 }
 
+function groundingCitations(candidate: Candidate): MessageCitation[] {
+  return (candidate.groundingMetadata?.groundingChunks ?? []).flatMap((chunk) => {
+    const uri = chunk.web?.uri;
+    return isString(uri) && uri.length > 0
+      ? [
+          {
+            url: uri,
+            title: isString(chunk.web?.title) && chunk.web.title.length > 0 ? chunk.web.title : uri,
+          },
+        ]
+      : [];
+  });
+}
+
+function embedContents(
+  input: EmbeddingParams["input"],
+  provider: string,
+): string | string[] | Content[] {
+  if (isString(input)) return input;
+  if (!Array.isArray(input))
+    throw new InvalidRequestError("Embedding input must be a string or a list", { provider });
+  if (provider !== "gemini") {
+    if (input.every(isString)) return input;
+    throw new UnsupportedParameterError("multimodal embedding input", provider);
+  }
+  return input.map((item, index) => {
+    if (isString(item)) return { parts: [{ text: item }] };
+    if (!Array.isArray(item) || item.length === 0)
+      throw new InvalidRequestError(
+        `Gemini embedding input ${index} must be a string or an array of strings or a nonempty content-part list.`,
+        { provider },
+      );
+    const parts: Part[] = [];
+    for (const part of item) {
+      if (!isJsonObject(part))
+        throw new InvalidRequestError(
+          `Gemini embedding input ${index} contains an invalid content part; expected string or an array of strings or content parts.`,
+          { provider },
+        );
+      if (part.type === "text" && isString(part.text)) parts.push({ text: part.text });
+      else if (part.type === "image_url") {
+        const uri = isString(part.image_url) ? part.image_url : asRecord(part.image_url)?.url;
+        if (!isString(uri) || uri.length === 0)
+          throw new InvalidRequestError("image_url.url is required", { provider });
+        parts.push(imagePart(uri));
+      } else if (part.type === "input_audio")
+        parts.push(inputAudioPart(part.input_audio, provider));
+      else if (part.type === "file") {
+        const file = asRecord(part.file);
+        if (file === undefined || !(isString(file.file_data) || isString(file.file_id)))
+          throw new InvalidRequestError("file.file_data or file.file_id is required", { provider });
+        parts.push(
+          filePart(
+            compactObject({
+              file_data: isString(file.file_data) ? file.file_data : undefined,
+              file_id: isString(file.file_id) ? file.file_id : undefined,
+              filename: isString(file.filename) ? file.filename : undefined,
+            }),
+          ),
+        );
+      } else if (part.type === "video_url") {
+        const uri = isString(part.video_url) ? part.video_url : asRecord(part.video_url)?.url;
+        if (!isString(uri) || uri.length === 0)
+          throw new InvalidRequestError("video_url.url is required", { provider });
+        parts.push(
+          uri.startsWith("data:")
+            ? { inlineData: parseDataUrl(uri, "video_url.url") }
+            : { fileData: { fileUri: uri, mimeType: inferMimeType(uri, "video/mp4") } },
+        );
+      } else
+        throw new InvalidRequestError(
+          `Unsupported embedding content part ${JSON.stringify(part.type)}`,
+          {
+            provider,
+          },
+        );
+    }
+    return { parts };
+  });
+}
+
+/** Current SDK may omit top-level usage; preserve it when available and otherwise sum statistics. */
+function embeddingPromptTokens(response: EmbedContentResponse): number | undefined {
+  const usage =
+    "usageMetadata" in response && isJsonObject(response.usageMetadata)
+      ? response.usageMetadata
+      : undefined;
+  const reported = usage?.promptTokenCount ?? usage?.prompt_token_count;
+  if (isNumber(reported)) return reported;
+  const counts = (response.embeddings ?? []).flatMap((item) =>
+    isNumber(item.statistics?.tokenCount) ? [item.statistics.tokenCount] : [],
+  );
+  return counts.length === 0 ? undefined : counts.reduce((sum, count) => sum + count, 0);
+}
+
 function webSearchQueryCount(response: GenerateContentResponse): number {
   let total = 0;
   for (const candidate of response.candidates ?? []) {
@@ -1496,6 +1613,21 @@ function inlinedBatchRequest(entry: JsonObject, provider: string): InlinedReques
     : [];
   const converted = convertMessages(messages, provider, isString(body.model) ? body.model : "");
   const stop = body.stop;
+  const tools = convertFunctionTools(
+    Array.isArray(body.tools) ? body.tools.map((tool) => parseJsonObject(tool)) : undefined,
+    provider,
+  );
+  const rawChoice = body.tool_choice;
+  const toolConfig = enableServerSideToolInvocations(
+    tools,
+    convertToolChoice(
+      isString(rawChoice) || isJsonObject(rawChoice) ? rawChoice : undefined,
+      provider,
+    ),
+  );
+  const output = structuredOutput(
+    isJsonObject(body.response_format) ? body.response_format : undefined,
+  );
   // SAFETY: The provider contract establishes the asserted representation at this boundary.
   const config = compactObject({
     maxOutputTokens: body.max_tokens,
@@ -1503,6 +1635,9 @@ function inlinedBatchRequest(entry: JsonObject, provider: string): InlinedReques
     systemInstruction: converted.systemInstruction,
     temperature: body.temperature,
     topP: body.top_p,
+    tools,
+    toolConfig,
+    ...output,
   }) as GenerateContentConfig;
   const request: InlinedRequest = {
     contents: converted.contents,
@@ -1558,6 +1693,11 @@ export class GeminiProvider extends BaseProvider {
             ),
           })
         : interactionsApiVersion(geminiClientOptions(options.clientOptions));
+    const embeddingInputModalities: NonNullable<ProviderMetadata["embeddingInputModalities"]> = [
+      "image",
+      "audio",
+      "video",
+    ];
     this.metadata = completeProviderMetadata({
       capabilities: {
         ...geminiCapabilities,
@@ -1567,6 +1707,9 @@ export class GeminiProvider extends BaseProvider {
         responses: this.providerName === "gemini",
         videoGeneration: this.providerName === "gemini",
       },
+      ...includeWhen(this.providerName === "gemini", {
+        embeddingInputModalities,
+      }),
       documentationUrl: config.documentationUrl ?? "https://ai.google.dev/gemini-api/docs",
       envApiBase: config.envApiBase ?? "GOOGLE_GEMINI_BASE_URL",
       envApiKey: config.envApiKey ?? "GEMINI_API_KEY or GOOGLE_API_KEY",
@@ -1651,48 +1794,51 @@ export class GeminiProvider extends BaseProvider {
   }
 
   override async embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
-    const input = params.input;
-    if (!isString(input) && !(Array.isArray(input) && input.every((value) => isString(value)))) {
-      throw new TypeError("Gemini embeddings require a string or an array of strings.");
-    }
+    const contents = embedContents(params.input, this.providerName);
     const { encodingFormat, providerOptions } = resolveEncodingFormat(
       params.encodingFormat,
       params.providerOptions,
       this.providerName,
     );
     return this.execute(async () => {
-      const contents =
-        this.providerName === "gemini" && Array.isArray(input)
-          ? input.map((text) => ({ parts: [{ text }] }))
-          : input;
+      // SAFETY: The provider SDK defines the request configuration; preserve explicitly supplied SDK options.
+      const config = {
+        ...includeWhen(params.dimensions !== undefined, {
+          outputDimensionality: params.dimensions,
+        }),
+        ...providerOptions,
+      } as EmbedContentConfig;
       const response = await this.client.models.embedContent({
         contents,
         model: params.model,
-        config: {
-          ...includeWhen(!(params.dimensions === undefined), {
-            outputDimensionality: params.dimensions,
-          }),
-          ...providerOptions,
-        },
+        config,
       });
+      let promptTokens = embeddingPromptTokens(response);
+      if (promptTokens === undefined) {
+        const counted = await this.client.models.countTokens({
+          model: params.model,
+          contents,
+          ...includeWhen(config.httpOptions !== undefined || config.abortSignal !== undefined, {
+            config: compactObject({
+              httpOptions: config.httpOptions,
+              abortSignal: config.abortSignal,
+            }),
+          }),
+        });
+        promptTokens = counted.totalTokens ?? 0;
+      }
       return applyEncodingFormat(
         {
           data: (response.embeddings ?? []).flatMap((embedding, index) =>
             embedding.values === undefined
               ? []
-              : [
-                  {
-                    embedding: embedding.values,
-                    index,
-                    object: "embedding" as const,
-                  },
-                ],
+              : [{ embedding: embedding.values, index, object: "embedding" as const }],
           ),
           model: params.model,
           object: "list",
           provider: this.providerName,
           raw: response,
-          usage: { promptTokens: 0, totalTokens: 0 },
+          usage: { promptTokens, totalTokens: promptTokens },
         },
         encodingFormat,
       );
@@ -2086,6 +2232,9 @@ export class GeminiProvider extends BaseProvider {
           message: {
             content: normalized.content,
             role: "assistant" as const,
+            ...includeWhen(groundingCitations(candidate).length > 0, {
+              citations: groundingCitations(candidate),
+            }),
             ...includeWhen(!(normalized.audio === undefined), {
               audio: normalized.audio,
             }),
@@ -2255,6 +2404,8 @@ export class GeminiProvider extends BaseProvider {
           const mappedFinishReason = promptBlocked
             ? "content_filter"
             : normalizeFinishReason(candidate.finishReason, streamHasToolCalls);
+          const citations = groundingCitations(candidate);
+          if (citations.length > 0) delta.citations = citations;
           if (mappedFinishReason === "content_filter") {
             delta.refusal = GEMINI_CONTENT_FILTER_REFUSAL;
           }

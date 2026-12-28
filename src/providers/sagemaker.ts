@@ -379,10 +379,12 @@ export class SageMakerProvider extends BaseProvider {
             EndpointName: params.model,
           }),
         )) as { Body?: SageMakerBody };
-        const response = objectValue(
-          parseJsonValue(JSON.parse(await bodyText(output.Body)), "SageMaker embedding response"),
+        const raw = parseJsonValue(
+          JSON.parse(await bodyText(output.Body)),
+          "SageMaker embedding response",
         );
-        const rawEmbedding = response.embeddings ?? response.embedding ?? response;
+        const response = Array.isArray(raw) ? {} : objectValue(raw);
+        const rawEmbedding = response.embeddings ?? response.embedding ?? raw;
         const embedding =
           Array.isArray(rawEmbedding) && Array.isArray(rawEmbedding[0])
             ? rawEmbedding[0]

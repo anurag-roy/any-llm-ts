@@ -280,3 +280,10 @@ partner IDs (`qwen`, `openai/gpt-oss-`, `deepseek-ai`, `llama`, `meta/llama`, `m
 `moonshotai/`, `zai-org/`) go to Vertex's OpenAI-compatible endpoint. IDs starting with `mistral`
 or `codestral` go to the `mistralai` publisher's `rawPredict` endpoints. Gemini models stay on
 `generateContent`.
+
+Gemini grounding returns source URLs and titles as normalized `message.citations` (or
+`delta.citations` in streams); stream accumulation deduplicates by source URL.
+
+For multimodal embeddings, each nested input part array is one vector. Use models that support
+those modalities; the SDK's Vertex prediction path remains text-only. If embedding token usage
+is omitted by the SDK, the adapter makes an additional `countTokens` request.

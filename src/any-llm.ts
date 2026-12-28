@@ -1,3 +1,4 @@
+import { hasEmbeddingContentParts } from "./embedding.js";
 import { withoutBridgedThinkingSignatures } from "./messages-compat.js";
 import { includeWhen } from "./utils.js";
 import type { JsonValue } from "./types.js";
@@ -306,6 +307,13 @@ export class AnyLLM {
   }
 
   embedding(params: EmbeddingParams): Promise<EmbeddingResponse> {
+    if (
+      hasEmbeddingContentParts(params.input) &&
+      this.adapter.metadata.embeddingInputModalities === undefined
+    )
+      return Promise.reject(
+        new UnsupportedParameterError("multimodal embedding input", this.provider),
+      );
     return this.adapter.embedding(params);
   }
 

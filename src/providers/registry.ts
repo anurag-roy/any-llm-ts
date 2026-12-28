@@ -243,6 +243,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "LM_STUDIO_API_BASE",
     envApiKey: "LM_STUDIO_API_KEY",
     name: "lmstudio",
+    quirks: { localEmbeddingEncoding: true },
     requiresApiKey: false,
   },
   {
@@ -402,7 +403,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "SAMBANOVA_API_BASE",
     envApiKey: "SAMBANOVA_API_KEY",
     name: "sambanova",
-    quirks: { xmlReasoning: true },
+    quirks: { xmlReasoning: true, localEmbeddingEncoding: true },
   },
   {
     apiBase: "https://api.telnyx.com/v2/ai",
@@ -680,6 +681,7 @@ addBuiltIn("gemini", {
       videoGeneration: true,
       vision: true,
     }),
+    embeddingInputModalities: ["image", "audio", "video"],
     documentationUrl: "https://ai.google.dev/gemini-api/docs",
     envApiBase: "GOOGLE_GEMINI_BASE_URL",
     envApiKey: "GEMINI_API_KEY or GOOGLE_API_KEY",

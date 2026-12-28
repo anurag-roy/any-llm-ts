@@ -15,6 +15,7 @@ import type {
   CompletionUsage,
   FinishReason,
   ImageContent,
+  MessageCitation,
   ToolCall,
   ToolCallDelta,
 } from "./types.js";
@@ -111,6 +112,7 @@ class ToolCallState {
 }
 
 class ChoiceState {
+  citations = new Map<string, MessageCitation>();
   content: string[] = [];
   extraContent: JsonObject = {};
   finishReason: FinishReason | undefined;
@@ -161,6 +163,8 @@ export class ChatCompletionAccumulator {
       if (delta.extraContent !== undefined)
         mergeExtraContent(state.extraContent, delta.extraContent);
       if (Array.isArray(delta.images)) state.images.push(...delta.images);
+      for (const citation of delta.citations ?? [])
+        state.citations.set(citation.url, { ...state.citations.get(citation.url), ...citation });
       for (const toolCall of delta.toolCalls ?? []) {
         let current = state.openToolCalls.get(toolCall.index);
         if (current === undefined || current.isNewCall(toolCall)) {
@@ -202,6 +206,7 @@ export class ChatCompletionAccumulator {
             extraContent: structuredClone(state.extraContent),
           }),
           ...includeWhen(state.images.length > 0, { images: state.images }),
+          ...includeWhen(state.citations.size > 0, { citations: [...state.citations.values()] }),
         };
         return {
           finishReason: state.finishReason,

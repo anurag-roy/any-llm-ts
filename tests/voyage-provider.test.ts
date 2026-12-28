@@ -192,3 +192,25 @@ describe("Voyage provider", () => {
     ).rejects.toBeInstanceOf(UnsupportedParameterError);
   });
 });
+
+it("honors custom API base without duplicate trailing slash on SDK wire", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({
+      data: [{ embedding: [1], index: 0, object: "embedding" }],
+      model: "voyage-test",
+      object: "list",
+      usage: { total_tokens: 2 },
+    }),
+  );
+  const provider = new VoyageProvider({
+    apiKey: "test",
+    apiBase: "https://example.test/v1/",
+    clientOptions: { fetch },
+    maxRetries: 0,
+  });
+  await provider.embedding({ model: "voyage-test", input: "hi" });
+  const url = fetch.mock.calls[0]?.[0];
+  expect(url instanceof Request ? url.url : url instanceof URL ? url.href : url).toBe(
+    "https://example.test/v1/embeddings",
+  );
+});

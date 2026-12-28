@@ -61,7 +61,10 @@ function createVoyageClient(options: ProviderOptions): VoyageAIClient {
   if (apiKey === undefined) {
     throw new MissingApiKeyError("voyage", "VOYAGE_API_KEY");
   }
-  const baseUrl = options.apiBase ?? getEnvironmentVariable("VOYAGE_API_BASE");
+  const baseUrl = (options.apiBase ?? getEnvironmentVariable("VOYAGE_API_BASE"))?.replace(
+    /\/+$/u,
+    "",
+  );
   // SAFETY: The provider contract establishes the asserted representation at this boundary.
   const maxRetries = resolvedMaxRetries(options);
   return new VoyageAIClient({

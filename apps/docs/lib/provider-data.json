@@ -974,6 +974,7 @@
       "videoGeneration": true,
       "vision": true
     },
+    "embeddingInputModalities": ["image", "audio", "video"],
     "documentationUrl": "https://ai.google.dev/gemini-api/docs",
     "envApiBase": "GOOGLE_GEMINI_BASE_URL",
     "envApiKey": "GEMINI_API_KEY or GOOGLE_API_KEY",
