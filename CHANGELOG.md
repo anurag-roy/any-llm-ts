@@ -1,5 +1,22 @@
 # any-llm-ts
 
+## 0.10.0
+
+### Minor Changes
+
+- a267d30: Add Sarvam v2 chat completions, streaming, and model listing through subscription-key authentication, and register the OpenAI-compatible Verda provider.
+- a267d30: Add an environment-key opt-out for custom endpoints, update provider request and capability metadata, retain cache and reasoning-token accounting, normalize AWS service errors, and stabilize Hugging Face and watsonx streaming completion IDs.
+- a267d30: Expand Bedrock Converse cache checkpoints, Ergo structured output and stop handling, Nova 2 Lite and Grok reasoning, Bedrock and SageMaker base64 embeddings, native stream termination checks, and Gemini model pagination.
+- a267d30: Improve Messages response replay, safeguards, tool and document conversion, Responses stop reasons and structured-output parsing; preserve native Anthropic server tool blocks, usage and batch options and Mistral reasoning replay.
+- a267d30: Add Gemini multimodal embedding inputs, token accounting, grounded citations and batch options; preserve omitted cached reads; batch and validate Cohere text embeddings, support TEI and local embedding encoding on additional providers.
+- a267d30: Complete the reviewed upstream inventory through 7e63caa6: use public Gemini SDK fetch hooks for credential redirect safety, add Tinfoil routing labels and lazy model listing with verification evidence, close owned provider resources and cancel Converse reads safely, and enforce the overall video polling timeout.
+
+### Patch Changes
+
+- a267d30: Sync the first batch of upstream compatibility fixes: preserve Azure and SageMaker streaming tool-call deltas, SageMaker message and token-limit semantics, Google RetryInfo and Gemini cached audio, Hugging Face reasoning controls, and Together video resolution casing.
+- a267d30: Harden Anthropic-family and Azure SDK redirects, detect incomplete completion and native Messages streams on supported paths, preserve completed choices through trailing usage, and classify OpenAI-compatible error events.
+- a267d30: Fix Mistral sampling controls, model-reported service tiers and streamed tool fragments; parse SageMaker incremental SSE and JSON streams with usage-only chunks; preserve XML reasoning stream ordering, and report invalid OpenAI completion bodies as provider faults. Warn about the Inception API wind-down and update Anthropic quickstart examples.
+
 ## 0.9.0
 
 ### Minor Changes
