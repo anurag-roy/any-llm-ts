@@ -575,10 +575,23 @@ function extractXmlReasoning(content: string) {
     .join("|");
   const pattern = new RegExp(`<(${tagNames})>([\\s\\S]*?)</\\1>`, "gu");
   const reasoning: string[] = [];
-  const remaining = content.replace(pattern, (_match, _tag: string, value: string) => {
+  let remaining = content.replace(pattern, (_match, _tag: string, value: string) => {
     if (value.length > 0) reasoning.push(value);
     return "";
   });
+  // A completed message can end inside an open reasoning tag. A mismatched closer
+  // is not a truncation marker for an earlier opener, so preserve that literal content.
+  const closerPattern = new RegExp(`</(?:${tagNames})>`, "gu");
+  const lastCloser = [...remaining.matchAll(closerPattern)].at(-1);
+  const from = lastCloser === undefined ? 0 : lastCloser.index + lastCloser[0].length;
+  const openerPattern = new RegExp(`<(?:${tagNames})>`, "gu");
+  openerPattern.lastIndex = from;
+  const opener = openerPattern.exec(remaining);
+  if (opener !== null) {
+    const truncated = remaining.slice(opener.index + opener[0].length);
+    if (truncated.length > 0) reasoning.push(truncated);
+    remaining = remaining.slice(0, opener.index);
+  }
   const joined = reasoning.join("\n");
   return {
     content: remaining.trim(),
@@ -1513,6 +1526,10 @@ export class OpenAIProvider extends BaseProvider {
         new UnsupportedOperationError("Messages container continuity", this.metadata.name),
       );
     }
+    if (params.safeguards !== undefined)
+      return Promise.reject(
+        new UnsupportedOperationError("Messages safeguards", this.metadata.name),
+      );
     if (params.contextManagement !== undefined || (params.betas?.length ?? 0) > 0) {
       return Promise.reject(
         new UnsupportedOperationError(

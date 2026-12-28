@@ -1,3 +1,4 @@
+import { withoutBridgedThinkingSignatures } from "../messages-compat.js";
 import { requireFinishedChoices } from "../streaming.js";
 import { includeWhen } from "../utils.js";
 import type { JsonPrimitive, JsonValue } from "../types.js";
@@ -666,6 +667,7 @@ export class OtariProvider extends OpenAIProvider {
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
     return this.execute(async () => {
       const { providerOptions, ...request } = params;
+      request.messages = withoutBridgedThinkingSignatures(request.messages);
       if (request.outputFormat !== undefined) {
         request.outputFormat = normalizeOutputConfig(request.outputFormat);
       }

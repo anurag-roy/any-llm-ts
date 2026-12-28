@@ -10,7 +10,11 @@ import {
   produceClosingAsyncIterable,
 } from "../utils.js";
 import { ProviderError } from "../errors.js";
-import { messagesToCompletionParams, splitCachedInputTokens } from "../messages-compat.js";
+import {
+  BRIDGED_THINKING_SIGNATURE,
+  messagesToCompletionParams,
+  splitCachedInputTokens,
+} from "../messages-compat.js";
 import type {
   ChatMessage,
   MessageContentBlock,
@@ -108,7 +112,13 @@ function responsesInputFromChatMessages(messages: ChatMessage[]): JsonObject[] {
           const data = fileData(record);
           parts.push(
             data.startsWith("data:")
-              ? { file_data: data, type: "input_file" }
+              ? {
+                  file_data: data,
+                  type: "input_file",
+                  ...includeWhen(isJsonObject(record.file) && isString(record.file.filename), {
+                    filename: isJsonObject(record.file) ? record.file.filename : undefined,
+                  }),
+                }
               : { file_url: data, type: "input_file" },
           );
         } else {
@@ -159,7 +169,10 @@ export function messagesParamsToResponsesParams(params: MessagesParams): Respons
   };
   if (completion.tools !== undefined) {
     const tools = flattenResponsesTools(completion.tools.map((tool) => parseJsonObject(tool)));
-    if (tools !== undefined) request.tools = tools;
+    if (tools !== undefined)
+      request.tools = tools.map((tool) =>
+        tool.type === "function" ? { ...tool, strict: tool.strict === true } : tool,
+      );
   }
   if (completion.toolChoice !== undefined) {
     request.toolChoice = toolChoiceToResponses(completion.toolChoice);
@@ -254,16 +267,35 @@ function messageUsage(counts: ReturnType<typeof usageCounts>): MessageUsage {
   };
 }
 
+function incompleteStopReason(
+  response: JsonObject | undefined,
+  current: MessageStopReason | null,
+): MessageStopReason {
+  const reason = jsonAttr(jsonRecord(jsonAttr(response, "incomplete_details")), "reason");
+  if (current === "refusal" || reason === "content_filter") return "refusal";
+  if (
+    reason === undefined ||
+    reason === null ||
+    reason === "max_output_tokens" ||
+    current === null ||
+    current === "end_turn"
+  )
+    return "max_tokens";
+  return current;
+}
+
 export function responseToMessageResponse(response: Response | JsonObject): MessageResponse {
   const record = responsesPayload(response);
   const content: MessageContentBlock[] = [];
   let stopReason: MessageStopReason = "end_turn";
+  let sawRefusal = false;
   for (const item of jsonItems(jsonAttr(record, "output"))) {
     const itemRecord = jsonRecord(item);
     const itemType = jsonAttr(itemRecord, "type");
     if (itemType === "reasoning") {
       const thinking = reasoningText(item);
-      if (thinking.length > 0) content.push({ thinking, type: "thinking" });
+      if (thinking.length > 0)
+        content.push({ thinking, type: "thinking", signature: BRIDGED_THINKING_SIGNATURE });
       continue;
     }
     if (itemType === "message") {
@@ -277,6 +309,7 @@ export function responseToMessageResponse(response: Response | JsonObject): Mess
           const refusal = jsonAttr(partRecord, "refusal");
           content.push({ text: isString(refusal) ? refusal : "", type: "text" });
           stopReason = "refusal";
+          sawRefusal = true;
         }
       }
       continue;
@@ -294,8 +327,8 @@ export function responseToMessageResponse(response: Response | JsonObject): Mess
     }
   }
   if (content.length === 0) content.push({ text: "", type: "text" });
-  if (jsonAttr(record, "status") === "incomplete" && stopReason === "end_turn") {
-    stopReason = "max_tokens";
+  if (jsonAttr(record, "status") === "incomplete") {
+    stopReason = incompleteStopReason(record, sawRefusal ? "refusal" : stopReason);
   }
   const rawUsage = jsonAttr(record, "usage");
   const id = jsonAttr(record, "id");
@@ -323,9 +356,11 @@ class ResponsesStreamingState {
   model = "unknown";
   nextIndex = 0;
   openIndexes = new Set<number>();
+  thinkingIndexes = new Set<number>();
   outputTokens = 0;
   started = false;
   stopReason: MessageStopReason | null = null;
+  sawRefusal = false;
   readonly blockByItem = new Map<string, number>();
 }
 
@@ -433,6 +468,7 @@ export function responseStreamEventToMessageEvents(
     state.blockByItem.set(itemId, index);
     state.openIndexes.add(index);
     if (itemType === "reasoning") {
+      state.thinkingIndexes.add(index);
       events.push({
         contentBlock: { thinking: "", type: "thinking" },
         index,
@@ -496,7 +532,10 @@ export function responseStreamEventToMessageEvents(
   if (eventType === "response.output_text.delta" || eventType === "response.refusal.delta") {
     const itemId = jsonAttr(record, "item_id");
     const index = isString(itemId) ? state.blockByItem.get(itemId) : undefined;
-    if (eventType === "response.refusal.delta") state.stopReason = "refusal";
+    if (eventType === "response.refusal.delta") {
+      state.stopReason = "refusal";
+      state.sawRefusal = true;
+    }
     const delta = jsonAttr(record, "delta");
     if (index !== undefined && isString(delta) && delta.length > 0) {
       events.push({
@@ -528,6 +567,12 @@ export function responseStreamEventToMessageEvents(
     const index = isString(itemId) ? state.blockByItem.get(itemId) : undefined;
     if (index !== undefined && state.openIndexes.has(index)) {
       state.openIndexes.delete(index);
+      if (state.thinkingIndexes.delete(index))
+        events.push({
+          index,
+          type: "content_block_delta",
+          delta: { type: "signature_delta", signature: BRIDGED_THINKING_SIGNATURE },
+        });
       events.push({ index, type: "content_block_stop" });
     }
     return events;
@@ -536,10 +581,19 @@ export function responseStreamEventToMessageEvents(
   if (eventType === "response.completed" || eventType === "response.incomplete") {
     const response = jsonRecord(jsonAttr(record, "response"));
     applyUsage(state, jsonAttr(response, "usage"));
-    if (eventType === "response.incomplete" && state.stopReason === null) {
-      state.stopReason = "max_tokens";
+    if (eventType === "response.incomplete") {
+      state.stopReason = incompleteStopReason(
+        response,
+        state.sawRefusal ? "refusal" : state.stopReason,
+      );
     }
     for (const index of [...state.openIndexes].sort((left, right) => left - right)) {
+      if (state.thinkingIndexes.delete(index))
+        events.push({
+          index,
+          type: "content_block_delta",
+          delta: { type: "signature_delta", signature: BRIDGED_THINKING_SIGNATURE },
+        });
       events.push({ index, type: "content_block_stop" });
     }
     state.openIndexes.clear();

@@ -116,6 +116,14 @@ translates cache marks to limited checkpoints, validates replayed assistant part
 Ergo, Nova 2 Lite and Grok reasoning wire formats, native Ergo JSON schema and local stop cutting.
 Bedrock and SageMaker encode requested base64 embeddings using the common float32 helper.
 
+The sixth catch-up batch covers Messages bridge replay, PDF and search-result conversion,
+per-call stream identity, typed safeguards on native Anthropic requests and verdicts, Responses
+incomplete stop reasons, strict tool declarations and structured-output commentary. Anthropic
+server tool events stay separate from client tool calls; server usage and native declarations
+are retained, and batch records forward tool/stop/thinking options. Mistral replays normalized
+reasoning as native thinking content. The bridge thinking marker is a synthetic client-side
+identifier, not an authenticated signature, and is stripped before provider dispatch.
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

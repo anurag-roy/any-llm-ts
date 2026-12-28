@@ -265,7 +265,7 @@ describe("responseToMessageResponse", () => {
       },
     });
     expect(converted.content).toEqual([
-      { thinking: "full reasoning", type: "thinking" },
+      { thinking: "full reasoning", type: "thinking", signature: "any-llm:bridged-thinking" },
       { text: "done", type: "text" },
       { text: "nope", type: "text" },
       { id: "call_1", input: { city: "Paris" }, name: "weather", type: "tool_use" },
@@ -294,7 +294,9 @@ describe("responseToMessageResponse", () => {
       ],
       status: "incomplete",
     });
-    expect(converted.content).toEqual([{ thinking: "Plan A.\n\nThen B.", type: "thinking" }]);
+    expect(converted.content).toEqual([
+      { thinking: "Plan A.\n\nThen B.", type: "thinking", signature: "any-llm:bridged-thinking" },
+    ]);
     expect(converted.stopReason).toBe("max_tokens");
   });
 
@@ -526,5 +528,61 @@ describe("convertResponsesStream", () => {
     const { error, events } = await collect(convertResponsesStream(failing));
     expect(error).toBeInstanceOf(Error);
     expect(events).toEqual([]);
+  });
+});
+
+describe("catch-up Responses bridge contracts", () => {
+  it("uses strict=false by default, keeps opt-in true, and forwards PDF filename", () => {
+    const result = messagesParamsToResponsesParams({
+      ...thinkingTools,
+      tools: [weatherTool, { ...weatherTool, name: "strict_tool", strict: true }],
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "document",
+              source: { type: "base64", data: "AAAA", media_type: "application/pdf" },
+            },
+          ],
+        },
+      ],
+    });
+    expect(result.tools).toMatchObject([{ strict: false }, { strict: true }]);
+    expect(result.input).toEqual([
+      {
+        role: "user",
+        content: [
+          {
+            type: "input_file",
+            file_data: "data:application/pdf;base64,AAAA",
+            filename: "document.pdf",
+          },
+        ],
+      },
+    ]);
+  });
+  it.each([
+    ["max_output_tokens", "max_tokens"],
+    ["content_filter", "refusal"],
+  ] as const)("maps incomplete tool turns with %s", async (reason, expected) => {
+    const response = {
+      id: "res",
+      model: "gpt",
+      status: "incomplete",
+      incomplete_details: { reason },
+      output: [{ id: "fc", type: "function_call", call_id: "call", name: "tool", arguments: "{}" }],
+    };
+    expect(responseToMessageResponse(response).stopReason).toBe(expected);
+    const { events, error } = await collect(
+      convertResponsesStream(
+        responsesEvents([
+          { type: "response.output_item.added", item: response.output[0] },
+          { type: "response.incomplete", response },
+        ]),
+      ),
+    );
+    expect(error).toBeUndefined();
+    expect(events.at(-2)).toMatchObject({ type: "message_delta", delta: { stopReason: expected } });
   });
 });

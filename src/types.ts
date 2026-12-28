@@ -884,6 +884,7 @@ export interface MessagesFunctionTool {
   cacheControl?: JsonObject;
   /** Anthropic tool-search: skip this tool until the model loads it. */
   deferLoading?: boolean;
+  strict?: boolean;
 }
 
 /** Anthropic tool, or a provider-native tool such as Gemini `{ google_search: {} }`. */
@@ -921,6 +922,8 @@ export interface MessagesParams {
   promptCacheKey?: string;
   providerOptions?: JsonObject;
   serviceTier?: string;
+  /** Native Anthropic tool-use safeguards; unsupported adapters reject rather than silently omit. */
+  safeguards?: JsonObject[];
   /**
    * Anthropic's region to run the request in, such as `us`. When omitted, Anthropic uses the
    * workspace's `default_inference_geo`. The response reports where it ran in
@@ -978,6 +981,7 @@ export interface MessageResponse {
   type: "message";
   usage: MessageUsage;
   requestId?: string;
+  safeguardResults?: JsonObject[];
   raw?: unknown;
 }
 
@@ -1026,6 +1030,7 @@ export interface MessageDeltaEvent {
   delta: {
     stopReason: MessageStopReason | null;
     stopSequence?: string | null;
+    safeguardResults?: JsonObject[];
   };
   type: "message_delta";
   usage: MessageUsage;

@@ -227,6 +227,8 @@ export abstract class BaseProvider {
       normalizeMessagesContainer(params.container);
       throw new UnsupportedOperationError("Messages container continuity", this.metadata.name);
     }
+    if (params.safeguards !== undefined)
+      throw new UnsupportedOperationError("Messages safeguards", this.metadata.name);
     if (params.contextManagement !== undefined || (params.betas?.length ?? 0) > 0) {
       throw new UnsupportedOperationError(
         "Messages context management and beta features",

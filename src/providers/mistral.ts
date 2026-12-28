@@ -1,3 +1,4 @@
+import { isJsonObject } from "../utils.js";
 import { includeWhen } from "../utils.js";
 import { parseJsonObject, parseOptionalJsonObject } from "../utils.js";
 import type { JsonObject } from "../types.js";
@@ -196,7 +197,31 @@ export class MistralProvider extends OpenAIProvider {
   protected override completionRequest(params: CompletionParams) {
     return super.completionRequest({
       ...params,
-      messages: dropEmptyAssistantMessages(params.messages),
+      messages: dropEmptyAssistantMessages(params.messages).map((message) => {
+        if (
+          message.role !== "assistant" ||
+          !isString(message.reasoning) ||
+          message.reasoning.length === 0
+        )
+          return message;
+        const { reasoning, ...rest } = message;
+        if (Array.isArray(message.content)) return rest;
+        const mistral = message.extraContent?.mistral;
+        const signature = isJsonObject(mistral) ? mistral.signature : undefined;
+        return {
+          ...rest,
+          content: [
+            {
+              type: "thinking",
+              thinking: [{ type: "text", text: reasoning }],
+              ...includeWhen(isString(signature), { signature }),
+            },
+            ...(isString(message.content) && message.content.length > 0
+              ? [{ type: "text", text: message.content }]
+              : []),
+          ],
+        };
+      }),
     });
   }
 

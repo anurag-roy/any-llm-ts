@@ -7,7 +7,7 @@ import {
   parseOptionalJsonObject,
 } from "../utils.js";
 import type { JsonObject } from "../types.js";
-import { isJsonObject, isNumber, isObject, isString } from "../utils.js";
+import { isBoolean, isJsonObject, isNumber, isObject, isString } from "../utils.js";
 import { readFile } from "node:fs/promises";
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -320,10 +320,12 @@ function convertMessages(messages: ChatMessage[]) {
   return emptySystem ? { messages: converted } : { messages: converted, system };
 }
 
-function convertTools(tools: CompletionParams["tools"]) {
+function convertTools(tools: CompletionParams["tools"], providerName: string) {
   if (tools === undefined) return undefined;
   const converted = tools.flatMap((tool) => {
-    if (tool.type !== "function" || !("function" in tool)) return [];
+    if (tool.type === "custom" && "custom" in tool)
+      throw new UnsupportedParameterError("OpenAI custom tools", providerName);
+    if (tool.type !== "function" || !("function" in tool)) return [parseJsonObject(tool)];
     // SAFETY: The provider contract establishes the asserted representation at this boundary.
     const functionTool = tool as FunctionTool;
     const parameters = isObject(functionTool.function.parameters)
@@ -724,6 +726,7 @@ export function nativeMessagesRequest(params: MessagesParams) {
       params.outputFormat === undefined ? undefined : normalizeOutputConfig(params.outputFormat),
     ...includeWhen(params.inferenceGeo !== undefined, { inference_geo: params.inferenceGeo }),
     service_tier: params.serviceTier,
+    safeguards: params.safeguards,
     stop_sequences: params.stopSequences,
     stream: params.stream,
     system: isString(params.system)
@@ -738,21 +741,15 @@ export function nativeMessagesRequest(params: MessagesParams) {
     tool_choice: params.toolChoice,
     tools: params.tools?.map((tool) => {
       const record = parseJsonObject(tool);
-      if (
-        !(
-          "name" in record ||
-          "type" in record ||
-          "inputSchema" in record ||
-          "input_schema" in record
-        )
-      ) {
-        return record;
-      }
+      if (!("inputSchema" in record) && !("input_schema" in record)) return record;
       return {
-        cache_control: record.cacheControl,
+        cache_control: record.cacheControl ?? record.cache_control,
         description: record.description,
         input_schema: record.inputSchema ?? record.input_schema,
         name: record.name,
+        ...includeWhen(record.strict === true || record.strict === false, {
+          strict: record.strict,
+        }),
         ...includeWhen(record.deferLoading === true || record.defer_loading === true, {
           defer_loading: true,
         }),
@@ -842,6 +839,11 @@ export function nativeMessage<Value>(value: Value): MessageResponse {
     stopReason: messageStopReason(response.stop_reason),
     type: "message",
     usage: normalizedUsage,
+    ...includeWhen(Array.isArray(response.safeguard_results), {
+      safeguardResults: Array.isArray(response.safeguard_results)
+        ? parseJsonObjectArray(response.safeguard_results)
+        : [],
+    }),
     raw: value,
   };
 }
@@ -892,6 +894,8 @@ export function nativeMessageEvent<Value>(value: Value): MessageStreamEvent {
     const normalizedDelta: Extract<MessageStreamEvent, { type: "message_delta" }>["delta"] = {
       stopReason: messageStopReason(rawDelta.stop_reason),
     };
+    if (Array.isArray(rawDelta.safeguard_results))
+      normalizedDelta.safeguardResults = parseJsonObjectArray(rawDelta.safeguard_results);
     if (isString(stopSequence) || stopSequence === null) {
       normalizedDelta.stopSequence = stopSequence;
     }
@@ -1008,12 +1012,19 @@ function anthropicUsage(value: JsonObject): CompletionUsage {
           ...includeWhen(!(cacheCreationTokenDetails === undefined), { cacheCreationTokenDetails }),
         };
   const inferenceGeo = isString(value.inference_geo) ? value.inference_geo : undefined;
+  const server = isJsonObject(value.server_tool_use)
+    ? parseJsonObject(value.server_tool_use)
+    : undefined;
+  const count = server?.web_search_requests;
   return {
     completionTokens,
     promptTokens,
     totalTokens: completionTokens + promptTokens,
     ...includeWhen(!(promptTokensDetails === undefined), { promptTokensDetails }),
     ...includeWhen(inferenceGeo !== undefined, { inferenceGeo }),
+    ...includeWhen(isNumber(count), {
+      serverToolUse: { webSearchRequests: isNumber(count) ? count : 0 },
+    }),
   };
 }
 
@@ -1155,6 +1166,22 @@ export class AnthropicProvider extends BaseProvider {
         if (line.trim().length === 0) continue;
         const entry = parseJsonObject(JSON.parse(line));
         const body = parseJsonObject(entry.body ?? {});
+        const tools = Array.isArray(body.tools)
+          ? convertTools(parseJsonObjectArray(body.tools), this.providerName)
+          : undefined;
+        const rawChoice = body.tool_choice;
+        let choice =
+          isJsonObject(rawChoice) && rawChoice.type !== "function" && rawChoice.type !== "custom"
+            ? rawChoice
+            : convertToolChoice(
+                isString(rawChoice) || isJsonObject(rawChoice) ? rawChoice : undefined,
+              );
+        if (isBoolean(body.parallel_tool_calls) && choice?.type !== "none")
+          choice = {
+            ...(choice ?? { type: "auto" }),
+            disable_parallel_tool_use: !body.parallel_tool_calls,
+          };
+        const stop = body.stop_sequences ?? body.stop;
         requests.push({
           custom_id: isString(entry.custom_id) ? entry.custom_id : "",
           params: compactObject({
@@ -1164,6 +1191,10 @@ export class AnthropicProvider extends BaseProvider {
             system: body.system,
             temperature: body.temperature,
             top_p: body.top_p,
+            thinking: body.thinking,
+            tools,
+            tool_choice: choice,
+            stop_sequences: isString(stop) ? [stop] : stop,
           }),
         });
       }
@@ -1332,7 +1363,7 @@ export class AnthropicProvider extends BaseProvider {
       stream: params.stream,
       temperature: params.temperature,
       tool_choice: toolChoice,
-      tools: convertTools(params.tools),
+      tools: convertTools(params.tools, this.providerName),
       top_p: params.topP,
     };
   }
@@ -1355,6 +1386,11 @@ export class AnthropicProvider extends BaseProvider {
     const reason = finishReason(response.stop_reason);
     const anthropicExtra: JsonObject = {};
     if (thinkingSignature !== undefined) anthropicExtra.signature = thinkingSignature;
+    const providerBlocks = contentBlocks.filter(
+      (block) =>
+        !["text", "tool_use", "thinking", "redacted_thinking"].includes(stringValue(block.type)),
+    );
+    if (providerBlocks.length > 0) anthropicExtra.content_blocks = providerBlocks;
     const stopDetails = refusalStopDetails(response);
     if (stopDetails !== undefined) anthropicExtra.stop_details = stopDetails;
     const toolCalls = contentBlocks.flatMap((block): ToolCall[] =>
@@ -1414,6 +1450,11 @@ export class AnthropicProvider extends BaseProvider {
     let pendingUsage: CompletionUsage | undefined;
     let inferenceGeo: string | undefined;
     let serviceTier: string | undefined;
+    let serverToolUse: JsonValue | undefined;
+    const openBlocks = new Map<
+      number,
+      { type: string; providerBlock?: JsonObject; partial: string[] }
+    >();
 
     for await (const event of iterateClosing(stream)) {
       if (event.type === "message_start") {
@@ -1423,6 +1464,7 @@ export class AnthropicProvider extends BaseProvider {
         model = stringValue(message.model, model);
         created = unixTimestamp();
         inputTokens = Number(messageUsage.input_tokens ?? 0);
+        serverToolUse = messageUsage.server_tool_use;
         inferenceGeo = isString(messageUsage.inference_geo)
           ? messageUsage.inference_geo
           : undefined;
@@ -1432,6 +1474,15 @@ export class AnthropicProvider extends BaseProvider {
       }
       if (event.type === "content_block_start") {
         const block = parseJsonObject(event.content_block);
+        const type = stringValue(block.type);
+        const state = {
+          type,
+          partial: [],
+          ...includeWhen(!["text", "tool_use", "thinking", "redacted_thinking"].includes(type), {
+            providerBlock: structuredClone(block),
+          }),
+        };
+        openBlocks.set(Number(event.index), state);
         if (block.type === "text" && isString(block.text) && block.text.length > 0) {
           yield this.chunk(id, model, created, { content: block.text }, null, event);
         } else if (
@@ -1463,6 +1514,12 @@ export class AnthropicProvider extends BaseProvider {
       }
       if (event.type === "content_block_delta") {
         const delta = parseJsonObject(event.delta);
+        const open = openBlocks.get(Number(event.index));
+        if (open?.providerBlock !== undefined) {
+          if (delta.type === "input_json_delta" && isString(delta.partial_json))
+            open.partial.push(delta.partial_json);
+          continue;
+        }
         if (delta.type === "text_delta") {
           yield this.chunk(id, model, created, { content: stringValue(delta.text) }, null, event);
         } else if (delta.type === "thinking_delta") {
@@ -1474,7 +1531,7 @@ export class AnthropicProvider extends BaseProvider {
             null,
             event,
           );
-        } else if (delta.type === "input_json_delta") {
+        } else if (delta.type === "input_json_delta" && open?.type === "tool_use") {
           yield this.chunk(
             id,
             model,
@@ -1506,6 +1563,29 @@ export class AnthropicProvider extends BaseProvider {
         }
         continue;
       }
+      if (event.type === "content_block_stop") {
+        const index = Number(event.index);
+        const open = openBlocks.get(index);
+        openBlocks.delete(index);
+        if (open?.providerBlock !== undefined) {
+          if (open.partial.length > 0) {
+            try {
+              open.providerBlock.input = parseJsonValue(JSON.parse(open.partial.join("")));
+            } catch {
+              /* Preserve the provider start input if fragments were not JSON. */
+            }
+          }
+          yield this.chunk(
+            id,
+            model,
+            created,
+            { extraContent: { anthropic: { content_blocks: [open.providerBlock] } } },
+            null,
+            event,
+          );
+        }
+        continue;
+      }
       if (event.type === "message_delta") {
         const eventUsage = parseJsonObject(event.usage ?? {});
         const eventDelta = parseJsonObject(event.delta ?? {});
@@ -1523,6 +1603,7 @@ export class AnthropicProvider extends BaseProvider {
           cache_read_input_tokens: eventUsage.cache_read_input_tokens,
           input_tokens: isNumber(eventUsage.input_tokens) ? eventUsage.input_tokens : inputTokens,
           output_tokens: eventUsage.output_tokens,
+          server_tool_use: eventUsage.server_tool_use ?? serverToolUse,
         });
         yield this.chunk(id, model, created, delta, reason, event);
         continue;
@@ -1533,6 +1614,12 @@ export class AnthropicProvider extends BaseProvider {
           message?.usage === undefined
             ? pendingUsage
             : anthropicUsage(parseJsonObject(message.usage));
+        if (
+          usage !== undefined &&
+          usage.serverToolUse === undefined &&
+          pendingUsage?.serverToolUse !== undefined
+        )
+          usage = { ...usage, serverToolUse: pendingUsage.serverToolUse };
         if (usage !== undefined && inferenceGeo !== undefined && usage.inferenceGeo === undefined) {
           usage = { ...usage, inferenceGeo };
         }

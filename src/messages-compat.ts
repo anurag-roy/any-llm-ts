@@ -90,7 +90,12 @@ function convertDocumentBlock(block: JsonObject): FileContentPart | TextContentP
       throw new InvalidRequestError("document block base64 source carries no data");
     }
     return {
-      file: { file_data: `data:${mediaType(source, "application/pdf")};base64,${source.data}` },
+      file: {
+        file_data: `data:${mediaType(source, "application/pdf")};base64,${source.data}`,
+        ...includeWhen(mediaType(source, "application/pdf") === "application/pdf", {
+          filename: "document.pdf",
+        }),
+      },
       type: "file",
     };
   }
@@ -100,7 +105,7 @@ function convertDocumentBlock(block: JsonObject): FileContentPart | TextContentP
       `document block source carries no payload (source type ${JSON.stringify(source.type)})`,
     );
   }
-  return { file: { file_data: url }, type: "file" };
+  return { file: { file_data: url, filename: "document.pdf" }, type: "file" };
 }
 
 function convertToolResultContent(
@@ -258,6 +263,28 @@ function codeExecutionToolResultToItem(block: JsonObject): JsonObject {
   };
 }
 
+/** Bridge marker, not a cryptographic/provider signature; remove before dispatch. */
+export const BRIDGED_THINKING_SIGNATURE = "any-llm:bridged-thinking";
+
+export function withoutBridgedThinkingSignatures(
+  messages: MessagesParams["messages"],
+): MessagesParams["messages"] {
+  return messages.map((message) =>
+    isString(message.content)
+      ? message
+      : {
+          ...message,
+          content: message.content.map((block) =>
+            block.type === "thinking" &&
+            "signature" in block &&
+            block.signature === BRIDGED_THINKING_SIGNATURE
+              ? { ...block, signature: "" }
+              : block,
+          ),
+        },
+  );
+}
+
 function assistantMessage(content: MessagesInputContentBlock[]): ChatMessage {
   const text: string[] = [];
   const reasoning: string[] = [];
@@ -275,7 +302,12 @@ function assistantMessage(content: MessagesInputContentBlock[]): ChatMessage {
     }
     if (block.type === "thinking" && "thinking" in block && isString(block.thinking)) {
       reasoning.push(block.thinking);
-      if ("signature" in block && isString(block.signature) && block.signature.length > 0) {
+      if (
+        "signature" in block &&
+        isString(block.signature) &&
+        block.signature.length > 0 &&
+        block.signature !== BRIDGED_THINKING_SIGNATURE
+      ) {
         signature = block.signature;
       }
     }
@@ -376,7 +408,10 @@ function userMessages(
       contentMarks.push(blockRecord(block).cacheControl, blockRecord(block).cache_control);
       continue;
     }
-    parts.push({ ...parseJsonObject(block, "message content block") });
+    if (block.type === "document") parts.push(convertDocumentBlock(blockRecord(block)));
+    else if (block.type === "search_result")
+      parts.push({ type: "text", text: renderToolResultBlockAsText(blockRecord(block)) ?? "" });
+    else parts.push({ ...parseJsonObject(block, "message content block") });
     contentMarks.push(blockRecord(block).cacheControl, blockRecord(block).cache_control);
   }
   if (heldParts.length > 0 || parts.length > 0) {
@@ -507,6 +542,9 @@ function convertMessagesTools(
         name: isString(record.name) ? record.name : "",
         parameters,
         ...includeWhen(isString(record.description), { description: record.description }),
+        ...includeWhen(record.strict === true || record.strict === false, {
+          strict: record.strict,
+        }),
       },
       type: "function" as const,
     };
@@ -754,7 +792,11 @@ export function completionToMessageResponse(completion: ChatCompletion): Message
   const google = googleExtraContent(choice?.message.extraContent);
   let textSignature: JsonValue | undefined = google.thoughtSignature ?? google.thought_signature;
   if (choice?.message.reasoning !== undefined && choice.message.reasoning !== null) {
-    content.push({ thinking: choice.message.reasoning, type: "thinking" });
+    content.push({
+      thinking: choice.message.reasoning,
+      type: "thinking",
+      signature: BRIDGED_THINKING_SIGNATURE,
+    });
   }
   content.push(...codeExecutionBlocks(choice?.message.extraContent));
   const text = choice === undefined ? "" : textFromChatContent(choice.message.content);
@@ -813,6 +855,7 @@ interface StreamState {
   stopReason: MessageStopReason | null;
   toolBlockIndexes: Map<number, number>;
   toolCallBlocks: Map<number, number>;
+  toolCallIds: Map<number, string>;
 }
 
 function pendingCodeResultEvents(
@@ -860,6 +903,12 @@ function closeBlock(state: StreamState): MessageStreamEvent[] {
         ? [state.blockIndex]
         : [...state.toolBlockIndexes.values()].sort((left, right) => left - right);
     state.toolBlockIndexes.clear();
+    if (state.blockType === "thinking")
+      events.push({
+        index: state.blockIndex,
+        type: "content_block_delta",
+        delta: { type: "signature_delta", signature: BRIDGED_THINKING_SIGNATURE },
+      });
     delete state.blockType;
     events.push(...indexes.map((index) => ({ index, type: "content_block_stop" as const })));
   }
@@ -887,12 +936,20 @@ function openBlock(
 
 function toolDeltaEvents(state: StreamState, call: ToolCallDelta): MessageStreamEvent[] {
   const events: MessageStreamEvent[] = [];
-  if (isString(call.id) && call.id.length > 0 && !state.toolCallBlocks.has(call.index)) {
+  const newCall =
+    !state.toolCallBlocks.has(call.index) ||
+    (call.id !== state.toolCallIds.get(call.index) &&
+      isString(call.function?.name) &&
+      call.function.name.length > 0);
+  if (isString(call.id) && call.id.length > 0 && newCall) {
     if (state.blockType !== "tool_use") events.push(...closeBlock(state));
+    const replaced = state.toolBlockIndexes.get(call.index);
+    if (replaced !== undefined) events.push({ index: replaced, type: "content_block_stop" });
     state.blockIndex += 1;
     state.blockType = "tool_use";
     state.toolBlockIndexes.set(call.index, state.blockIndex);
     state.toolCallBlocks.set(call.index, state.blockIndex);
+    state.toolCallIds.set(call.index, call.id);
     events.push({
       contentBlock: toolUseBlock(call.id, call.function?.name ?? "", {}, call.extraContent),
       index: state.blockIndex,
@@ -1077,6 +1134,7 @@ async function* messageEventsFromCompletionStream(
     stopReason: null,
     toolBlockIndexes: new Map(),
     toolCallBlocks: new Map(),
+    toolCallIds: new Map(),
   };
   try {
     for await (const chunk of stream) {
@@ -1250,7 +1308,16 @@ function hasBridgeSideChannel(block: JsonValue): boolean {
 }
 
 function prepareNativeBlocks(blocks: JsonValue[]): JsonValue[] | undefined {
-  if (!blocks.some((block) => hasBridgeSideChannel(block))) return undefined;
+  if (
+    !blocks.some(
+      (block) =>
+        hasBridgeSideChannel(block) ||
+        (isJsonObject(block) &&
+          block.type === "thinking" &&
+          block.signature === BRIDGED_THINKING_SIGNATURE),
+    )
+  )
+    return undefined;
   const results = new Map<string, JsonObject>();
   for (const block of blocks) {
     if (!isForeignCodeExecution(block) || block.type !== "code_execution_tool_result") continue;
@@ -1288,6 +1355,8 @@ function prepareNativeBlocks(blocks: JsonValue[]): JsonValue[] | undefined {
         if (key === "extra_content" || key === "extraContent") continue;
         if (value === undefined || isJsonValue(value)) stripped[key] = value;
       }
+      if (stripped.type === "thinking" && stripped.signature === BRIDGED_THINKING_SIGNATURE)
+        stripped.signature = "";
       prepared.push(stripped);
     }
   }

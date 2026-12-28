@@ -139,9 +139,9 @@
     {
       "sha": "3efeebcf6aff5678cb9011ebf8c1a3d16d6ddbe4",
       "subject": "fix(openai): extract unclosed think tags in non-streaming reasoning (#1672)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Completed-message XML extraction now treats an unclosed opener after the last closer as reasoning, retains mismatched literal tags; stream parser is unchanged."
     },
     {
       "sha": "50495057045ede1edd4c4dcd939f93d21e1842f3",
@@ -195,9 +195,9 @@
     {
       "sha": "4010e4a5b14548676a50d05b96c534ac88475977",
       "subject": "feat(messages): carry Claude Code auto-mode safeguards (#1704)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Typed native Anthropic safeguards request and verdicts on non-stream response / final delta; actual injected SDK fetch regression. Unsupported Bedrock/DeepSeek and generic bridges explicitly refuse rather than silently downgrade safety; Meta refuses. No live safeguard evaluation."
     },
     {
       "sha": "979d0755e519247bc8962a9867eaaad41469cf97",
@@ -286,9 +286,9 @@
     {
       "sha": "5263dcd59e4572db94f78821c1cd309813137148",
       "subject": "fix(messages): sign the thinking blocks the bridge makes from other providers' reasoning (#1718)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Synthetic bridged-thinking marker in completion and Responses bridge; streaming signature delta before thinking block closes, strip marker at public dispatch and native adapter conversion without mutating input; preserve real signatures."
     },
     {
       "sha": "77117814d60c109e2715de9706837636fe223c60",
@@ -356,9 +356,9 @@
     {
       "sha": "e2c492a88d1a31c732e9b09cd013c98550c8057f",
       "subject": "fix(fireworks): skip reasoning extraction on refusal response items (#1738)",
-      "status": "pending",
+      "status": "not-applicable",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Python Fireworks Responses converter assumed refusal content had text. TS directly returns SDK Responses object and does not invoke that extraction path; no analogous crash. This does not claim native reasoning-tag extraction on Fireworks Responses."
     },
     {
       "sha": "30890724db5910bc355adeb001a27776df84ffcc",
@@ -468,9 +468,9 @@
     {
       "sha": "945d2be372cd1a59d8ab0f94c7991e32181d1437",
       "subject": "fix(messages): give a new tool call on a reused index its own block (#1692)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Track tool index owner ID and open new block for a different named call reusing index; close replaced block and preserve repeated fragments."
     },
     {
       "sha": "27716e0ca8d5dfdd2a434c2d2426209e312d1e6b",
@@ -489,16 +489,16 @@
     {
       "sha": "0f87818c941e4f266955e10fb7b57de72c16170e",
       "subject": "fix(messages): convert document blocks in user content (#1679)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "User document parts now converted like tool-result documents, PDF data and URL filename included; Responses inline file retains filename; tests cover."
     },
     {
       "sha": "a8075319577a8c9423b9b7587166f7b7235a6b39",
       "subject": "fix(messages): render search_result blocks in user content as text (#1684)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "User search_result blocks render title, source and text into standard text content."
     },
     {
       "sha": "243660f170b73e14f957e01e07a369f07f474e7f",
@@ -650,9 +650,9 @@
     {
       "sha": "5b6f3c262e70f535174abd585c12597ab2fd5093",
       "subject": "fix(completion): preserve message reasoning when replaying ChatCompletionMessage to Anthropic and Mistral (#1783)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "TS Anthropic already replays reasoning with genuine stored signature; Mistral now folds normalized reasoning into native thinking content chunks, retaining signature if provided and removing standalone reasoning field."
     },
     {
       "sha": "b44266b4dfbaaac2048fbc825655a985a2928072",
@@ -699,9 +699,9 @@
     {
       "sha": "c7baac48561ee321278c5ae046c6c06cfe443133",
       "subject": "fix(anthropic): preserve server tool events (#1765)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Anthropic server tool blocks preserved in completion extraContent.anthropic.content_blocks, stream accumulates input until block stop without emitting fake client tool calls; raw server usage count included, tests cover."
     },
     {
       "sha": "935d65ff9753e6d83d3108b9c97966006441d61b",
@@ -720,9 +720,9 @@
     {
       "sha": "8e778ecb9a874a8a0ea29a88c35613df47bbb9b0",
       "subject": "fix(responses): skip commentary when parsing structured output (#1772)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Responses structured parsing reads each final-answer/phase-less output_text instead of aggregated output_text, preserving commentary unchanged; tests exercise invalid-JSON commentary."
     },
     {
       "sha": "0c8fe6654dab39c536d9187000515746a28f9510",
@@ -769,9 +769,9 @@
     {
       "sha": "6f6bd10efb1f0eb30bb44dbabbfda99fddb484a5",
       "subject": "fix(anthropic): preserve native tool declarations (#1801)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Anthropic non-function native tools preserved, OpenAI custom tools explicitly refused, server search usage count carried; native Messages declarations also retain provider-native type."
     },
     {
       "sha": "c6d14560ca63db3709f8e682a7100f72afbd8fae",
@@ -832,9 +832,9 @@
     {
       "sha": "5a2f214883b2693272e08073d6cce1b3fa59a457",
       "subject": "fix(messages): preserve max_tokens and refusal stop reasons on incomplete Responses tool turns (#1821)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Incomplete Responses tool turns now resolve max_tokens/content_filter refusal (nonstream and stream), preserve explicit refusal on incomplete turns while completed behavior unchanged."
     },
     {
       "sha": "d6a460f284f7d679fc30087a73c5c8b3520d6abb",
@@ -860,16 +860,16 @@
     {
       "sha": "cfb8772d7e13338f9538200c19c1615a19d4a568",
       "subject": "fix(anthropic): forward tools, stop sequences and thinking in batch requests (#1826)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Batch JSONL records now pass thinking, tools, tool choice/parallel and stop sequences through native request conversion; test fixture."
     },
     {
       "sha": "ca5608a83ba5f3febc518fcaf38ecf7ff8054ef8",
       "subject": "fix(messages): send strict=false for tools on the Responses bridge (#1828)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Responses bridge defaults function tools to non-strict, explicit strict:true survives conversion."
     },
     {
       "sha": "1faa0f6e186718efe9cb2ef5e59854724626aacf",
@@ -923,9 +923,9 @@
     {
       "sha": "7d800b14b4842ddb412601c08496d41e1ea49225",
       "subject": "fix(messages): accept response blocks replayed through the completion bridge (#1830)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "TS Messages response content uses structurally compatible plain objects, not Python model instances. New result.content replay regression demonstrates direct reuse and retained reasoning without mutation."
     },
     {
       "sha": "7e63caa6b5cb0009c7732e937a62874e58e627b7",

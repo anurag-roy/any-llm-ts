@@ -1352,3 +1352,29 @@ describe("upstream catch-up provider wire contracts", () => {
     }
   });
 });
+
+it("extracts truncated XML reasoning only on a complete message and preserves mismatched tags", async () => {
+  const create = vi
+    .fn()
+    .mockResolvedValueOnce(response("answer <think>truncated", "length"))
+    .mockResolvedValueOnce(response("<think>keep</thinking> answer"));
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create } } }),
+  );
+  const first = await provider.completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+  });
+  expect(first).toMatchObject({
+    choices: [{ finishReason: "length", message: { content: "answer", reasoning: "truncated" } }],
+  });
+  const second = await provider.completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+  });
+  expect(second).toMatchObject({
+    choices: [{ message: { content: "<think>keep</thinking> answer" } }],
+  });
+});

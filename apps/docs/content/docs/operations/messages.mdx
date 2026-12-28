@@ -94,3 +94,11 @@ because parsing needs a finished message. A raw `output_config` dict streams as 
 the Completions bridge, with its schema sent as `responseFormat`. Providers that cannot stream a
 `responseFormat` still refuse at the completion layer. Meta's native Messages path refuses any
 `outputFormat` combined with `stream`.
+
+Native Anthropic Messages requests accept `safeguards` and preserve provider verdicts in
+`safeguardResults` on responses and final deltas. Adapters that cannot carry those safeguards
+reject the explicit option instead of silently omitting it.
+
+Thinking blocks synthesized by the compatibility bridge carry an internal replay marker, not a
+provider signature. The marker is removed before provider dispatch; genuine native signatures
+are preserved. User document blocks and search results convert to compatible file/text parts.

@@ -118,3 +118,6 @@ normalized to `message.reasoning` or `delta.reasoning`.
   A provider or model may use reasoning internally without returning it. Always handle the
   `reasoning` field as optional and avoid making application correctness depend on it.
 </Callout>
+
+Responses structured output parses final-answer and phase-less text blocks, not commentary
+messages, which remain available in the raw response.

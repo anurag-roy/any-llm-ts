@@ -339,6 +339,7 @@ describe("Messages compatibility API", () => {
       "message_start",
       "content_block_start",
       "content_block_delta",
+      "content_block_delta",
       "content_block_stop",
       "content_block_start",
       "content_block_delta",
@@ -350,6 +351,11 @@ describe("Messages compatibility API", () => {
       "message_delta",
       "message_stop",
     ]);
+    expect(events[3]).toEqual({
+      type: "content_block_delta",
+      index: 0,
+      delta: { type: "signature_delta", signature: "any-llm:bridged-thinking" },
+    });
     expect(events.at(-2)).toEqual({
       delta: { stopReason: "tool_use" },
       type: "message_delta",
@@ -1485,7 +1491,10 @@ describe("Messages compatibility API", () => {
     expect(result.messages.map((message) => message.role)).toEqual(["tool", "tool", "user"]);
     expect(result.messages[2]?.content).toEqual([
       { image_url: { url: "data:image/png;base64,abc123" }, type: "image_url" },
-      { file: { file_data: "data:application/pdf;base64,cGRm" }, type: "file" },
+      {
+        file: { file_data: "data:application/pdf;base64,cGRm", filename: "document.pdf" },
+        type: "file",
+      },
       { text: "what is in them", type: "text" },
     ]);
 
@@ -1777,5 +1786,95 @@ describe("Messages compatibility API", () => {
         index: 2,
       },
     ]);
+  });
+});
+
+describe("catch-up bridge replay contracts", () => {
+  it("converts user PDF and search result blocks and replays synthetic thinking without a fake native signature", async () => {
+    const provider = new MessagesProvider();
+    const llm = AnyLLM.fromProvider(provider);
+    const result = await llm.messages({
+      model: "model-a",
+      maxTokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "document",
+              source: { type: "base64", media_type: "application/pdf", data: "JVBERi0=" },
+            },
+            { type: "document", source: { type: "url", url: "https://example.test/report" } },
+            {
+              type: "search_result",
+              title: "Title",
+              source: "https://example.test",
+              content: [{ type: "text", text: "Body" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(provider.requests[0]?.messages[0]?.content).toEqual([
+      {
+        type: "file",
+        file: { file_data: "data:application/pdf;base64,JVBERi0=", filename: "document.pdf" },
+      },
+      {
+        type: "file",
+        file: { file_data: "https://example.test/report", filename: "document.pdf" },
+      },
+      { type: "text", text: "Title\nhttps://example.test\nBody" },
+    ]);
+    expect(result.content[0]).toMatchObject({
+      type: "thinking",
+      signature: "any-llm:bridged-thinking",
+    });
+    await llm.messages({
+      model: "model-a",
+      maxTokens: 100,
+      messages: [
+        { role: "assistant", content: result.content },
+        { role: "user", content: "continue" },
+      ],
+    });
+    expect(provider.requests[1]?.messages[0]).toMatchObject({ reasoning: "checked the forecast" });
+    expect(provider.requests[1]?.messages[0]?.extraContent?.anthropic).toBeUndefined();
+    expect(result.content[0]).toHaveProperty("signature", "any-llm:bridged-thinking");
+  });
+  it("opens a distinct Messages block for a different call reusing an index", async () => {
+    async function* chunks() {
+      yield chunk({
+        toolCalls: [{ index: 0, id: "one", function: { name: "first", arguments: "{}" } }],
+      });
+      yield chunk({
+        toolCalls: [{ index: 0, id: "two", function: { name: "second", arguments: "{" } }],
+      });
+      yield chunk({ toolCalls: [{ index: 0, id: "two", function: { arguments: "}" } }] });
+      yield chunk({}, "tool_calls");
+    }
+    const events = [];
+    for await (const event of completionStreamToMessageEvents(chunks())) events.push(event);
+    const starts = events.filter((event) => event.type === "content_block_start");
+    expect(starts).toMatchObject([
+      { index: 0, contentBlock: { id: "one" } },
+      { index: 1, contentBlock: { id: "two" } },
+    ]);
+    expect(events.filter((event) => event.type === "content_block_stop")).toEqual([
+      { index: 0, type: "content_block_stop" },
+      { index: 1, type: "content_block_stop" },
+    ]);
+  });
+  it("refuses safeguards on a plain completion bridge", async () => {
+    const provider = new MessagesProvider();
+    await expect(
+      AnyLLM.fromProvider(provider).messages({
+        model: "model",
+        maxTokens: 64,
+        messages: [{ role: "user", content: "hi" }],
+        safeguards: [{ type: "dangerous_tool_use" }],
+      }),
+    ).rejects.toBeInstanceOf(UnsupportedOperationError);
+    expect(provider.requests).toEqual([]);
   });
 });

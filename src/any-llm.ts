@@ -1,3 +1,4 @@
+import { withoutBridgedThinkingSignatures } from "./messages-compat.js";
 import { includeWhen } from "./utils.js";
 import type { JsonValue } from "./types.js";
 import type { JsonObject } from "./types.js";
@@ -440,6 +441,7 @@ export class AnyLLM {
   ): Promise<
     AsyncIterable<MessageStreamEvent> | MessageResponse | ParsedMessageResponse<JsonValue>
   > {
+    params = { ...params, messages: withoutBridgedThinkingSignatures(params.messages) };
     this.validatePromptCacheKey(params.promptCacheKey);
     if (params.inferenceGeo !== undefined && !this.adapter.supportsMessagesInferenceGeo) {
       throw new UnsupportedParameterError("inference_geo", this.provider);

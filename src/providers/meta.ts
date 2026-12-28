@@ -90,6 +90,8 @@ export class MetaProvider extends OpenAIProvider {
   override messages(
     params: MessagesParams,
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
+    if (params.safeguards !== undefined)
+      return Promise.reject(new UnsupportedOperationError("Messages safeguards", "meta"));
     if (params.contextManagement !== undefined || (params.betas?.length ?? 0) > 0) {
       return Promise.reject(
         new UnsupportedOperationError("Messages context management and beta features", "meta"),

@@ -118,6 +118,8 @@ export class DeepseekProvider extends OpenAIProvider {
   override messages(
     params: MessagesParams,
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
+    if (params.safeguards !== undefined)
+      return Promise.reject(new UnsupportedParameterError("safeguards", "deepseek"));
     if (params.container !== undefined) {
       return Promise.reject(new UnsupportedParameterError("container", "deepseek"));
     }

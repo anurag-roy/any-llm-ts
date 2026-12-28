@@ -458,3 +458,35 @@ describe("Mistral speech", () => {
     expect(complete.mock.calls[0]?.[0]).toMatchObject({ stream: false });
   });
 });
+
+it("replays normalized reasoning as a Mistral thinking content chunk", async () => {
+  const create = vi.fn().mockResolvedValue({
+    choices: [{ finish_reason: "stop", index: 0, message: { role: "assistant", content: "ok" } }],
+    created: 1,
+    id: "chat",
+    model: "mistral",
+  });
+  const provider = new MistralProvider({ apiKey: "secret" });
+  Object.defineProperty(provider, "client", { value: { chat: { completions: { create } } } });
+  await AnyLLM.fromProvider(provider).completion({
+    model: "mistral",
+    messages: [
+      { role: "user", content: "hi" },
+      {
+        role: "assistant",
+        content: "answer",
+        reasoning: "prior trace",
+        extraContent: { mistral: { signature: "sig" } },
+      },
+      { role: "user", content: "continue" },
+    ],
+  });
+  const wire = create.mock.calls[0]?.[0].messages[1];
+  expect(wire).toEqual({
+    role: "assistant",
+    content: [
+      { type: "thinking", thinking: [{ type: "text", text: "prior trace" }], signature: "sig" },
+      { type: "text", text: "answer" },
+    ],
+  });
+});

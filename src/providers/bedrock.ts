@@ -1695,6 +1695,8 @@ export class BedrockProvider extends BaseProvider {
     params: MessagesParams,
     options?: CompletionOperationOptions,
   ): Promise<AsyncIterable<MessageStreamEvent> | MessageResponse> {
+    if (params.safeguards !== undefined)
+      return Promise.reject(new UnsupportedParameterError("safeguards", "bedrock"));
     const outputConfig = formatlessOutputConfig(params);
     if (
       (params.outputFormat !== undefined && outputConfig === undefined) ||
