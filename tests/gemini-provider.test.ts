@@ -1,4 +1,4 @@
-import { isString, parseJsonObject } from "../src/utils.js";
+import { includeWhen, isString, parseJsonObject } from "../src/utils.js";
 import type { JsonObject } from "../src/types.js";
 import {
   BlockedReason,
@@ -2006,15 +2006,27 @@ describe("Gemini provider", () => {
   });
 
   it("creates float embeddings and lists every model page", async () => {
-    async function* models() {
-      yield { displayName: "Gemini A", name: "models/gemini-a" };
-      yield { name: "models/gemini-b" };
-    }
+    const pages = [
+      [{ displayName: "Gemini A", name: "models/gemini-a" }],
+      [],
+      [{ name: "models/gemini-b" }],
+    ];
+    let index = 0;
+    const models = {
+      get page() {
+        return pages[index] ?? [];
+      },
+      hasNextPage: () => index < pages.length - 1,
+      nextPage: vi.fn(async () => {
+        index++;
+        return pages[index];
+      }),
+    };
     const sdk = fakeGemini({
       embedContent: vi.fn().mockResolvedValue({
         embeddings: [{ values: [0.1, 0.2] }, {}, { values: [0.3] }],
       }),
-      list: vi.fn().mockResolvedValue(models()),
+      list: vi.fn().mockResolvedValue(models),
     });
     const provider = new GeminiProvider({}, sdk.client);
     const embedding = await provider.embedding({
@@ -2044,6 +2056,7 @@ describe("Gemini provider", () => {
 
     const listed = await provider.listModels({ pageSize: 1 });
     expect(sdk.models.list).toHaveBeenCalledWith({ config: { pageSize: 1 } });
+    expect(models.nextPage).toHaveBeenCalledTimes(2);
     expect(listed).toEqual([
       {
         created: 0,
@@ -2072,11 +2085,9 @@ describe("Gemini provider", () => {
   ] as const)(
     "strips Gemini resource prefixes from listed model id %s",
     async (name, expectedId) => {
-      async function* models() {
-        yield name === undefined ? {} : { name };
-      }
+      const models = { page: [name === undefined ? {} : { name }], hasNextPage: () => false };
       const sdk = fakeGemini({
-        list: vi.fn().mockResolvedValue(models()),
+        list: vi.fn().mockResolvedValue(models),
       });
       const listed = await new GeminiProvider({}, sdk.client).listModels();
       expect(listed.map((model) => model.id)).toEqual([expectedId]);
@@ -2659,5 +2670,43 @@ describe("Gemini provider", () => {
       ],
       role: "model",
     });
+  });
+});
+
+describe("Gemini native completion stream termination", () => {
+  it("rejects a truncated stream and accepts provider-native unknown terminal reasons", async () => {
+    async function* chunks(finishReason?: string) {
+      yield response({
+        candidates: [
+          {
+            index: 0,
+            content: { parts: [{ text: "hello" }] },
+            ...includeWhen(finishReason !== undefined, { finishReason }),
+          },
+        ],
+      });
+    }
+    const sdk = fakeGemini({
+      generateContentStream: vi
+        .fn()
+        .mockResolvedValueOnce(chunks())
+        .mockResolvedValueOnce(chunks("OTHER")),
+    });
+    const provider = new GeminiProvider({}, sdk.client);
+    const request = {
+      model: "gemini",
+      messages: [{ role: "user", content: "hello" }],
+      stream: true,
+    } as const;
+    const incomplete = await provider.completion({ ...request, messages: [...request.messages] });
+    if (!(Symbol.asyncIterator in incomplete)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of incomplete) expect(chunk.choices[0]?.delta.content).toBe("hello");
+    }).rejects.toThrow(/finish reason/u);
+    const complete = await provider.completion({ ...request, messages: [...request.messages] });
+    if (!(Symbol.asyncIterator in complete)) throw new TypeError("expected stream");
+    const received = [];
+    for await (const chunk of complete) received.push(chunk);
+    expect(received[0]?.choices[0]?.delta.content).toBe("hello");
   });
 });

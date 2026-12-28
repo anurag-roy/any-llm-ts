@@ -1703,17 +1703,23 @@ export class GeminiProvider extends BaseProvider {
     return this.execute(async () => {
       const page = await this.client.models.list({ config: providerOptions });
       const models: Model[] = [];
-      for await (const model of page) {
-        models.push({
-          created: 0,
-          id:
-            model.name === undefined || model.name.length === 0
-              ? "unknown"
-              : model.name.replace(MODEL_RESOURCE_PREFIX, ""),
-          object: "model",
-          ownedBy: "google",
-          raw: model,
-        });
+      // The SDK async iterator yields undefined on an empty page with a nextPageToken.
+      // Iterate pages explicitly to retain later models without inventing an empty entry.
+      for (let more = true; more;) {
+        for (const model of page.page) {
+          models.push({
+            created: 0,
+            id:
+              model.name === undefined || model.name.length === 0
+                ? "unknown"
+                : model.name.replace(MODEL_RESOURCE_PREFIX, ""),
+            object: "model",
+            ownedBy: "google",
+            raw: model,
+          });
+        }
+        more = page.hasNextPage();
+        if (more) await page.nextPage();
       }
       return models;
     });
@@ -2151,6 +2157,9 @@ export class GeminiProvider extends BaseProvider {
       nextToolIndices: new Map(),
     };
 
+    let blocked = false;
+    const started = new Set<number>();
+    const finished = new Set<number>();
     for await (const response of iterateClosing(stream)) {
       state.id = response.responseId ?? state.id;
       state.model = response.modelVersion ?? state.model;
@@ -2158,6 +2167,17 @@ export class GeminiProvider extends BaseProvider {
         response.createTime === undefined ? state.created : createdAt(response.createTime);
       const promptBlocked = promptWasBlocked(response);
       const candidates = response.candidates ?? [];
+      blocked ||= promptBlocked;
+      for (const [index, candidate] of candidates.entries()) {
+        const choice = candidate.index ?? index;
+        started.add(choice);
+        if (
+          isString(candidate.finishReason) &&
+          candidate.finishReason.length > 0 &&
+          candidate.finishReason !== GeminiFinishReason.FINISH_REASON_UNSPECIFIED
+        )
+          finished.add(choice);
+      }
       const choices: ChatCompletionChunk["choices"] = [];
       if (candidates.length === 0) {
         const delta: ChatCompletionChunk["choices"][number]["delta"] = {};
@@ -2262,5 +2282,10 @@ export class GeminiProvider extends BaseProvider {
         ...includeWhen(!(usage === undefined), { usage }),
       };
     }
+    if (!blocked && (finished.size === 0 || [...started].some((index) => !finished.has(index))))
+      throw new ProviderError(
+        "The stream ended before the provider sent a finish reason; the response is incomplete.",
+        { provider: this.providerName },
+      );
   }
 }

@@ -70,3 +70,7 @@ configured model through the Foundry `/info` endpoint. Bedrock lists only founda
 support on-demand invocation, plus system-defined inference profile IDs. Cohere follows
 `next_page_token` on the native catalog so later pages, including rerank models, are not dropped.
 See [batches and reranking](./batches-and-reranking.mdx) for relevance scoring APIs.
+
+Bedrock and SageMaker can return `encodingFormat: "base64"` as little-endian float32 bytes,
+encoded locally without forwarding this field to their native APIs. Google model listing
+visits all SDK pages, including empty pages with a continuation token.

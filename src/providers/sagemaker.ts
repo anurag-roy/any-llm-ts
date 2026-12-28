@@ -1,3 +1,4 @@
+import { applyEncodingFormat, resolveEncodingFormat } from "../embedding.js";
 import { withUsageDetails } from "../usage.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
@@ -357,13 +358,18 @@ export class SageMakerProvider extends BaseProvider {
     }
 
     return this.execute(async () => {
+      const { encodingFormat, providerOptions } = resolveEncodingFormat(
+        params.encodingFormat,
+        params.providerOptions,
+        "sagemaker",
+      );
       const data: EmbeddingResponse["data"] = [];
       let totalTokens = 0;
       for (const [index, input] of inputs.entries()) {
         const request = compactObject({
           dimensions: params.dimensions,
           inputs: input,
-          ...params.providerOptions,
+          ...providerOptions,
         });
         // SAFETY: The provider contract establishes the asserted representation at this boundary.
         const output = (await this.client.send(
@@ -390,13 +396,16 @@ export class SageMakerProvider extends BaseProvider {
           rawUsage.prompt_tokens ?? input.trim().split(/\s+/u).filter(Boolean).length,
         );
       }
-      return {
-        data,
-        model: params.model,
-        object: "list",
-        provider: "sagemaker",
-        usage: { promptTokens: totalTokens, totalTokens },
-      };
+      return applyEncodingFormat(
+        {
+          data,
+          model: params.model,
+          object: "list",
+          provider: "sagemaker",
+          usage: { promptTokens: totalTokens, totalTokens },
+        },
+        encodingFormat,
+      );
     });
   }
 }

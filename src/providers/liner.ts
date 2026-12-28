@@ -1,3 +1,4 @@
+import { requireFinishedChoices } from "../streaming.js";
 import { includeWhen } from "../utils.js";
 import type { JsonObject, JsonValue } from "../types.js";
 import { isFunction, isJsonObject, isObject, isString } from "../utils.js";
@@ -354,7 +355,9 @@ export class LinerProvider extends BaseProvider {
         );
       }
       if (params.stream === true) {
-        return this.protectStream(this.streamCompletion(response, params.model));
+        return this.protectStream(
+          requireFinishedChoices(this.streamCompletion(response, params.model), "liner"),
+        );
       }
       const payload = parseJsonValue(await response.json(), "Liner response");
       if (!isObject(payload) || Array.isArray(payload)) {

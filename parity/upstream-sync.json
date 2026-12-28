@@ -146,9 +146,9 @@
     {
       "sha": "50495057045ede1edd4c4dcd939f93d21e1842f3",
       "subject": "fix(gemini): detect incomplete completion streams (#1673)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Gemini checks native terminal reasons (including otherwise unmapped reason) rather than normalized OpenAI finishReason. Tracks started candidate indices, accepts prompt blocking; rejects incomplete EOF."
     },
     {
       "sha": "b07973b8a53197d1add4f8a5754f0b5b79c0b19c",
@@ -209,9 +209,9 @@
     {
       "sha": "da68ea7d684d78411ae9825a230e2226ea8e14e7",
       "subject": "fix(bedrock): send cache breakpoints to Converse as cachePoint blocks (#1706)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Converse maps ephemeral chat/user/tool/system/assistant/part cache marks for Claude, Nova and Ergo. Enforces latest four checkpoints and Claude TTL ordering, preserving other models unchanged."
     },
     {
       "sha": "686c72856fb9a1e49fc32405e50833c870490985",
@@ -244,9 +244,9 @@
     {
       "sha": "6933f6a57b81bc134bc1c4bf6a0660c4c55d7527",
       "subject": "fix(bedrock): send reasoning_effort to Amazon Ergo as reasoning.effort (#1710)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ergo maps supported reasoning levels to nested reasoning.effort, allows independent tools."
     },
     {
       "sha": "edc4172f0dce9e43618a3058c08c491db282ea82",
@@ -258,23 +258,23 @@
     {
       "sha": "0d7af4c8029fa7517ea0812fbc2d057d89edd03f",
       "subject": "feat(bedrock): carry response_format for Amazon Ergo as outputConfig (#1711)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ergo uses Converse outputConfig JSON-schema native field, recursively closes object schemas on a copy, rejects open maps, preserves caller tools and reports model-specific support."
     },
     {
       "sha": "177059dea48f28adc2a7bc686e8844fbdb5ffea5",
       "subject": "fix(bedrock): ask Ergo for a reasoning summary beside an effort (#1715)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ergo defaults reasoning.summary to auto while preserving caller summary and other nested fields; typed reasoningEffort controls effort."
     },
     {
       "sha": "5e0baa90d8d2889b5d87c6d5b296f78c65aa0fd1",
       "subject": "fix(bedrock): send assistant content given as text parts instead of crashing (#1714)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Bedrock converts assistant text/refusal parts and top-level refusal, rejects invalid/unsupported parts rather than silently dropping; excludes empty strings."
     },
     {
       "sha": "6a3e829afd61c80328235e4cfcb2bf5db84ccf85",
@@ -300,9 +300,9 @@
     {
       "sha": "5a08bc34d430a763542a4539fd1364619d2cafb3",
       "subject": "fix: raise when an Azure, Bedrock, Liner, otari or Sarvam stream ends before finish_reason (#1712)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Azure and Sarvam now use shared terminal-choice guard; Bedrock, Liner and Otari still need separate assessment."
+      "note": "Bedrock Converse, Liner and Otari now use the shared per-choice EOF finish guard; Azure and Sarvam already covered in previous batches. Regression tests reject a partial stream."
     },
     {
       "sha": "3ba48ed92be80fa9a2b64f95c404b94f98a82d14",
@@ -370,9 +370,9 @@
     {
       "sha": "574ab62d0c777a23c19cac49ce322601afad3279",
       "subject": "fix(bedrock,sagemaker): return base64 embeddings when asked (#1730)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Bedrock and SageMaker now use common base64 float32 encoding helper and remove encoding_format from native request. Regression verifies exact bytes and absent wire parameter."
     },
     {
       "sha": "bd3c059395f0ba1a986eeef7136b509ed35cefc3",
@@ -384,9 +384,9 @@
     {
       "sha": "b294d2c4ca32f18bf6ce063c3701f937305b3f57",
       "subject": "fix(bedrock): raise when a Pegasus stream ends before its finish reason (#1723)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Pegasus normalized stream now uses the shared per-choice EOF guard; new synthetic partial event regression tests."
     },
     {
       "sha": "fffcd5665cbdeb154dce551fe20da37ee9141a1c",
@@ -477,14 +477,14 @@
       "subject": "fix(bedrock): read async Converse stream events off the event loop (#1677)",
       "status": "pending",
       "priority": "stream-correctness",
-      "note": "Python thread offload is not needed for AWS JS SDK, but upstream also changes close/terminal-event behavior; review TS lifecycle and completeness before disposition."
+      "note": "Batch 5 uses native AWS JS async iterables (no blocking boto3 thread needed), and owns Converse/Pegasus streams before first read. Full close-during-in-flight-read guarantee and exact-once closure on every path still need review; do not disposition Python cancellation commit until JS semantics verified."
     },
     {
       "sha": "ac79d8641e615f6d59df658956556d2f63b24053",
       "subject": "fix(bedrock): make Amazon Ergo accept Claude Code's cache marks and stop sequences (#1746)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ergo only retains message checkpoints following user text, excludes assistant/tool result checkpoints; local stop sequence handling buffers cross-chunk prefixes and drains usage after a match, non-stream truncates equivalent content."
     },
     {
       "sha": "0f87818c941e4f266955e10fb7b57de72c16170e",
@@ -538,23 +538,23 @@
     {
       "sha": "bdacd74f644892b446261f6def64fb7b3fbb9931",
       "subject": "fix(bedrock): send reasoning_effort to Amazon Nova 2 Lite (#1753)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Nova 2 Lite maps low/medium/high to reasoningConfig with maxReasoningEffort; high omits incompatible maxTokens/temperature/topP and permits tool choice."
     },
     {
       "sha": "d4deb1a8128627cc70d87d8c0173326475d26cf1",
       "subject": "fix(gemini): list every page of models (#1751)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Installed Google JS SDK async iterator can emit undefined on empty page with continuation; explicit page traversal via page/hasNextPage/nextPage avoids that; empty intermediate page regression."
     },
     {
       "sha": "d306bfcfe42fbfddd3fb45a41866644c9d79139a",
       "subject": "fix(bedrock): send reasoning_effort to xAI Grok 4.6 and 4.7 (#1755)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Grok 4.6/4.7 map supported levels to nested reasoning.effort while retaining caller fields; test both families."
     },
     {
       "sha": "91858afd2cd207152e948188685916312e21d8be",

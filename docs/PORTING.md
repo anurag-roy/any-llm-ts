@@ -110,6 +110,12 @@ explicit cache-read zero counts, and normalized cached/reasoning-token details. 
 watsonx streams retain one completion ID, and watsonx rejects naturally exhausted unfinished
 choices. The baseline capability matrix remains unchanged (MiniMax vision is an explicit overlay).
 
+The fifth catch-up batch covers Bedrock Converse and Pegasus, Liner and Otari completion stream
+termination, plus native Gemini finish reasons and empty-page model pagination. Bedrock now
+translates cache marks to limited checkpoints, validates replayed assistant parts, and implements
+Ergo, Nova 2 Lite and Grok reasoning wire formats, native Ergo JSON schema and local stop cutting.
+Bedrock and SageMaker encode requested base64 embeddings using the common float32 helper.
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

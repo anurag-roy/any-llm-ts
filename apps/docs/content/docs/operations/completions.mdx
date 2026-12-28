@@ -113,3 +113,9 @@ console.log(response.provider);
 The provider SDK response remains available as `response.raw` for fields that have no normalized
 equivalent. Liner answer agents map each search reference onto `message.citations` (and
 `delta.citations` while streaming).
+
+For Bedrock Converse, Anthropic, Nova and Ergo models translate explicit ephemeral cache marks
+on chat messages into cache checkpoints (up to four; Claude also takes supported TTLs). Ergo
+checkpoints must follow user text. Ergo, Nova 2 Lite and Grok 4.6/4.7 use their native reasoning
+request shapes. Nova 2 Lite at high effort omits the incompatible output-token and sampling
+options. Ergo stop sequences are applied locally while preserving provider-reported usage.

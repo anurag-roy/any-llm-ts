@@ -243,6 +243,19 @@ describe("SageMaker provider", () => {
     ]);
   });
 
+  it("encodes SageMaker embeddings as little-endian float32 base64 locally", async () => {
+    const send = vi.fn().mockResolvedValue({ Body: JSON.stringify({ embedding: [1, 2] }) });
+    const result = await new SageMakerProvider({}, fakeClient(send)).embedding({
+      model: "endpoint",
+      input: "hello",
+      providerOptions: { encoding_format: "base64" },
+    });
+    expect(result.data[0]?.embedding).toBe("AACAPwAAAEA=");
+    expect(
+      JSON.parse(new TextDecoder().decode(send.mock.calls[0]?.[0].input.Body)),
+    ).not.toHaveProperty("encoding_format");
+  });
+
   it("invokes embeddings once per input and normalizes response variants", async () => {
     const send = vi
       .fn()

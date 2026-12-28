@@ -1115,6 +1115,21 @@ describe("Bedrock provider", () => {
     expect(chunks[0]?.created).toBeGreaterThan(0);
   });
 
+  it("rejects incomplete Converse stream rather than reporting success", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValue({ stream: events({ contentBlockDelta: { delta: { text: "partial" } } }) });
+    const stream = await provider(send).completion({
+      messages: [{ role: "user", content: "Hi" }],
+      model: "model",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of stream) expect(chunk.choices[0]?.delta.content).toBe("partial");
+    }).rejects.toThrow(/finish_reason/u);
+  });
+
   it("reports streamed usage on a chunk with no choices", async () => {
     const send = vi.fn(async () => ({
       stream: events(
@@ -1271,13 +1286,17 @@ describe("Bedrock provider", () => {
     await expect(bedrock.embedding({ input: [1], model: "model" })).rejects.toThrow(
       /string or an array of strings/u,
     );
-    await expect(
-      bedrock.embedding({
-        encodingFormat: "base64",
-        input: "one",
-        model: "model",
-      }),
-    ).rejects.toThrow(/base64/u);
+    const encoded = await bedrock.embedding({
+      encodingFormat: "base64",
+      input: "one",
+      model: "model",
+      providerOptions: { encoding_format: "base64" },
+    });
+    expect(encoded.data[0]?.embedding).toBe("AABAQAAAYEA=");
+    const command = send.mock.calls[2]?.[0];
+    if (!(command instanceof InvokeModelCommand) || !isString(command.input.body))
+      throw new TypeError("expected embedding request");
+    expect(JSON.parse(command.input.body)).not.toHaveProperty("encoding_format");
   });
 
   it("lists only on-demand foundation models and system inference profiles", async () => {
@@ -1739,4 +1758,206 @@ describe("Bedrock Llama text tool calls", () => {
     expect(choice?.finishReason).toBe("tool_calls");
     expect(choice?.message.toolCalls?.map((call) => call.id)).toEqual(["tooluse_1"]);
   });
+});
+
+describe("Bedrock upstream catch-up contracts", () => {
+  const answer = {
+    output: { message: { role: "assistant", content: [{ text: "hello STOP ignored" }] } },
+    stopReason: "end_turn",
+    usage: { inputTokens: 3, outputTokens: 6, totalTokens: 9 },
+  };
+  const messages: ChatMessage[] = [{ role: "user", content: "hi" }];
+  it.each([
+    ["amazon.ergo-1:0", { reasoning: { summary: "detailed", effort: "high", custom: true } }],
+    [
+      "amazon.nova-2-lite-v1:0",
+      {
+        reasoning: { summary: "detailed", custom: true },
+        reasoningConfig: { type: "enabled", maxReasoningEffort: "high" },
+      },
+    ],
+    ["xai.grok-4.6", { reasoning: { summary: "detailed", effort: "high", custom: true } }],
+    ["xai.grok-4.7", { reasoning: { summary: "detailed", effort: "high", custom: true } }],
+  ] as const)("maps reasoning for %s", async (model, fields) => {
+    const send = vi.fn().mockResolvedValue(answer);
+    await provider(send).completion({
+      messages,
+      model,
+      reasoningEffort: "high",
+      maxTokens: 100,
+      temperature: 0.3,
+      topP: 0.8,
+      providerOptions: {
+        additionalModelRequestFields: { reasoning: { summary: "detailed", custom: true } },
+      },
+    });
+    const command = send.mock.calls[0]?.[0];
+    if (!(command instanceof ConverseCommand)) throw new TypeError("expected Converse");
+    expect(command.input.additionalModelRequestFields).toEqual(fields);
+    if (model.includes("nova-2-lite")) expect(command.input.inferenceConfig).toBeUndefined();
+    else
+      expect(command.input.inferenceConfig).toMatchObject({
+        maxTokens: 100,
+        temperature: 0.3,
+        topP: 0.8,
+      });
+  });
+  it("keeps only the last four cache points and normalizes TTL after a shorter one", async () => {
+    const send = vi.fn().mockResolvedValue(answer);
+    const mark = { type: "ephemeral", ttl: "1h" };
+    await provider(send).completion({
+      model: "anthropic.claude-test",
+      messages: [
+        { role: "system", content: "old", cacheControl: mark },
+        { role: "user", content: "first", cacheControl: { type: "ephemeral", ttl: "5m" } },
+        {
+          role: "assistant",
+          content: [
+            { type: "text", text: "" },
+            { type: "text", text: "answer", cacheControl: mark },
+            { type: "refusal", refusal: "no" },
+          ],
+          refusal: "cannot",
+        },
+        { role: "user", content: "second", cacheControl: mark },
+        { role: "assistant", content: "ok", cacheControl: mark },
+      ],
+    });
+    const command = send.mock.calls[0]?.[0];
+    if (!(command instanceof ConverseCommand)) throw new TypeError("expected Converse");
+    expect(command.input.system).toEqual([{ text: "old" }]);
+    expect(command.input.messages).toEqual([
+      {
+        role: "user",
+        content: [{ text: "first" }, { cachePoint: { type: "default", ttl: "5m" } }],
+      },
+      {
+        role: "assistant",
+        content: [
+          { text: "answer" },
+          { text: "no" },
+          { text: "cannot" },
+          { cachePoint: { type: "default" } },
+        ],
+      },
+      { role: "user", content: [{ text: "second" }, { cachePoint: { type: "default" } }] },
+      { role: "assistant", content: [{ text: "ok" }, { cachePoint: { type: "default" } }] },
+    ]);
+  });
+  it("refuses silently dropped non-text assistant message parts", () => {
+    expect(() =>
+      provider().completion({
+        model: "anthropic.claude-test",
+        messages: [{ role: "assistant", content: [{ type: "image_url", image_url: "example" }] }],
+      }),
+    ).toThrow(/text and refusal/u);
+  });
+  it("sends native Ergo schema (without mutating caller schema) and keeps tools independent", async () => {
+    expect(AnyLLM.supportsCompletionResponseFormat("bedrock", "amazon.ergo-1:0")).toBe(true);
+    expect(provider().supportsCompletionResponseFormat("amazon.ergo-1:0")).toBe(true);
+    const send = vi.fn().mockResolvedValue(answer);
+    const schema = {
+      type: "object",
+      properties: { detail: { type: "object", properties: { value: { type: "string" } } } },
+    };
+    await provider(send).completion({
+      model: "amazon.ergo-1:0",
+      messages,
+      reasoningEffort: "high",
+      responseFormat: { type: "json_schema", json_schema: { name: "output", schema } },
+      tools: [{ type: "function", function: { name: "lookup" } }],
+    });
+    const command = send.mock.calls[0]?.[0];
+    if (!(command instanceof ConverseCommand)) throw new TypeError("expected Converse");
+    expect(command.input.additionalModelRequestFields).toEqual({
+      reasoning: { effort: "high", summary: "auto" },
+    });
+    const native = command.input.outputConfig?.textFormat?.structure?.jsonSchema;
+    expect(native?.name).toBe("output");
+    expect(JSON.parse(native?.schema ?? "{}")).toEqual({
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        detail: {
+          type: "object",
+          additionalProperties: false,
+          properties: { value: { type: "string" } },
+        },
+      },
+    });
+    expect(schema).not.toHaveProperty("additionalProperties");
+    expect(command.input.toolConfig?.tools).toMatchObject([{ toolSpec: { name: "lookup" } }]);
+  });
+  it("filters unsupported Ergo cache placements and cuts nonstream and cross-chunk stop text without losing billed usage", async () => {
+    const send = vi
+      .fn()
+      .mockResolvedValueOnce(answer)
+      .mockResolvedValueOnce({
+        stream: events(
+          { contentBlockDelta: { delta: { text: "hello ST" } } },
+          { contentBlockDelta: { delta: { text: "OP ignored" } } },
+          { messageStop: { stopReason: "max_tokens" } },
+          { metadata: { usage: { inputTokens: 3, outputTokens: 6, totalTokens: 9 } } },
+        ),
+      });
+    const mark = { type: "ephemeral", ttl: "1h" };
+    const input: ChatMessage[] = [
+      { role: "user", content: "hi", cacheControl: mark },
+      { role: "assistant", content: "ok", cacheControl: mark },
+    ];
+    const bedrock = provider(send);
+    const result = await bedrock.completion({
+      model: "amazon.ergo-1:0",
+      messages: input,
+      stop: "STOP",
+    });
+    expect(result).toMatchObject({
+      choices: [{ message: { content: "hello " }, finishReason: "stop" }],
+      usage: { totalTokens: 9 },
+    });
+    const command = send.mock.calls[0]?.[0];
+    if (!(command instanceof ConverseCommand)) throw new TypeError("expected Converse");
+    expect(command.input.inferenceConfig?.stopSequences).toBeUndefined();
+    expect(command.input.messages).toEqual([
+      { role: "user", content: [{ text: "hi" }, { cachePoint: { type: "default" } }] },
+      { role: "assistant", content: [{ text: "ok" }] },
+    ]);
+    const stream = await bedrock.completion({
+      model: "amazon.ergo-1:0",
+      messages: input,
+      stop: "STOP",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+    const chunks = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    expect(chunks.map((chunk) => chunk.choices[0]?.delta.content ?? "").join("")).toBe("hello ");
+    expect(chunks.at(-2)?.choices[0]?.finishReason).toBe("stop");
+    expect(chunks.at(-1)?.usage?.totalTokens).toBe(9);
+  });
+});
+
+it("closes an opened Converse source before the first read", async () => {
+  const next = vi.fn().mockResolvedValue({
+    done: false,
+    value: { contentBlockDelta: { delta: { text: "should not be read" } } },
+  });
+  const close = vi.fn().mockResolvedValue({ done: true });
+  const source = {
+    next,
+    return: close,
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+  };
+  const send = vi.fn().mockResolvedValue({ stream: source });
+  const result = await provider(send).completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new TypeError("expected stream");
+  await result[Symbol.asyncIterator]().return?.();
+  expect(next).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
 });

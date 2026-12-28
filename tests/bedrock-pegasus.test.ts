@@ -474,6 +474,25 @@ describe("Bedrock Pegasus", () => {
     });
   });
 
+  it("rejects a Pegasus stream cut before its final reason", async () => {
+    const send = vi.fn().mockResolvedValue({
+      body: {
+        async *[Symbol.asyncIterator]() {
+          yield { chunk: { bytes: encodeEvent({ message: "partial", stopReason: "" }) } };
+        },
+      },
+    });
+    const stream = await provider(send).completion({
+      messages: messages(),
+      model: PEGASUS,
+      stream: true,
+    });
+    if (!isAsyncIterable(stream)) throw new TypeError("expected stream");
+    await expect(async () => {
+      for await (const chunk of stream) expect(chunk.choices[0]?.delta.content).toBe("partial");
+    }).rejects.toThrow(/finish_reason/u);
+  });
+
   it("looks up a Pegasus application inference profile once and sends the ARN", async () => {
     const runtimeSend = vi
       .fn()

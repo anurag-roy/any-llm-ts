@@ -1,3 +1,4 @@
+import { requireFinishedChoices } from "../streaming.js";
 import { includeWhen } from "../utils.js";
 import type { JsonPrimitive, JsonValue } from "../types.js";
 import { parseJsonObject, parseJsonValue, parseOptionalJsonObject } from "../utils.js";
@@ -599,7 +600,10 @@ export class OtariProvider extends OpenAIProvider {
       });
       if (isAsyncIterable(response)) {
         return this.protectStream(
-          mapAsyncIterable(response, (chunk) => this.normalizeChunk(chunk)),
+          requireFinishedChoices(
+            mapAsyncIterable(response, (chunk) => this.normalizeChunk(chunk)),
+            "otari",
+          ),
         );
       }
       return this.normalizeCompletion(response);
