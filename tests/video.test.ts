@@ -77,7 +77,11 @@ class VideoFakeProvider extends BaseProvider {
     return Promise.resolve(job);
   }
 
-  override retrieveVideo(videoId: string, providerOptions?: JsonObject): Promise<VideoJob> {
+  override retrieveVideo(
+    videoId: string,
+    providerOptions?: JsonObject,
+    _signal?: AbortSignal,
+  ): Promise<VideoJob> {
     this.retrieved.push(videoId);
     this.retrievedOptions.push(providerOptions);
     const next = this.jobs.shift();
@@ -329,4 +333,40 @@ describe("AnyLLM video facade", () => {
     );
     expect(requests).toEqual(["https://cdn.example/old.mp4", "https://cdn.example/new.mp4"]);
   });
+});
+
+it("polling aborts an in-flight request within the overall timeout", async () => {
+  const provider = new VideoFakeProvider();
+  let requestSignal: AbortSignal | undefined;
+  const retrieve = vi
+    .spyOn(provider, "retrieveVideo")
+    .mockImplementation((_id, _options, signal?: AbortSignal) => {
+      requestSignal = signal;
+      return new Promise<VideoJob>((_resolve, reject) => {
+        signal?.addEventListener(
+          "abort",
+          () => {
+            reject(new Error("request aborted"));
+          },
+          { once: true },
+        );
+      });
+    });
+  await expect(
+    AnyLLM.fromProvider(provider).pollVideo("vid-1", { timeout: 0.02, pollInterval: 10 }),
+  ).rejects.toThrow("vid-1 is still unknown");
+  expect(retrieve).toHaveBeenCalledTimes(1);
+  expect(requestSignal?.aborted).toBe(true);
+});
+it("polling timeout includes the interval and preserves provider failures", async () => {
+  const provider = new VideoFakeProvider([queuedJob({ status: "in_progress" })]);
+  await expect(
+    AnyLLM.fromProvider(provider).pollVideo("vid-1", { timeout: 0.02, pollInterval: 10 }),
+  ).rejects.toThrow("vid-1 is still in_progress");
+  expect(provider.retrieved).toEqual(["vid-1"]);
+  const failure = new Error("provider timeout");
+  vi.spyOn(provider, "retrieveVideo").mockRejectedValueOnce(failure);
+  await expect(AnyLLM.fromProvider(provider).pollVideo("vid-1", { timeout: 1 })).rejects.toBe(
+    failure,
+  );
 });

@@ -70,6 +70,11 @@ function deepSeekV4Effort(effort: ReasoningEffort): ReasoningEffort {
   }
 }
 
+interface OwnedProviderResource {
+  destroy?(): void;
+  close?(): Promise<void> | void;
+}
+
 export abstract class BaseProvider {
   abstract readonly metadata: ProviderMetadata;
   /** Whether a Messages `outputFormat` type can be streamed by this provider. */
@@ -82,6 +87,39 @@ export abstract class BaseProvider {
 
   constructor(options: ProviderOptions = {}) {
     this.unifiedExceptions = options.unifiedExceptions !== false;
+  }
+
+  private readonly ownedResources = new Map<OwnedProviderResource, () => Promise<void> | void>();
+  private closing: Promise<void> | undefined;
+
+  protected ownResource(
+    resource: OwnedProviderResource,
+    cleanup: () => Promise<void> | void,
+  ): void {
+    this.ownedResources.set(resource, cleanup);
+  }
+
+  /** Close only resources owned by this provider, once, even if one cleanup fails. */
+  close(): Promise<void> {
+    this.closing ??= Promise.resolve().then(async () => {
+      let failure: unknown;
+      let failed = false;
+      for (const cleanup of this.ownedResources.values()) {
+        try {
+          await cleanup();
+        } catch (error) {
+          if (!failed) failure = error;
+          failed = true;
+        }
+      }
+      this.ownedResources.clear();
+      if (failed) throw failure;
+    });
+    return this.closing;
+  }
+
+  [Symbol.asyncDispose](): Promise<void> {
+    return this.close();
   }
 
   abstract completion(
@@ -169,7 +207,11 @@ export abstract class BaseProvider {
     return Promise.reject(new UnsupportedOperationError("video generation", this.metadata.name));
   }
 
-  retrieveVideo(_videoId: string, _providerOptions?: JsonObject): Promise<VideoJob> {
+  retrieveVideo(
+    _videoId: string,
+    _providerOptions?: JsonObject,
+    _signal?: AbortSignal,
+  ): Promise<VideoJob> {
     return Promise.reject(new UnsupportedOperationError("video generation", this.metadata.name));
   }
 

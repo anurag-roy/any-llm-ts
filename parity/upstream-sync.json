@@ -167,9 +167,9 @@
     {
       "sha": "59c6ac5d808b5be3d986c66460ffcdc2bbbeb65e",
       "subject": "fix(gemini): do not send the api key to a redirect target",
-      "status": "pending",
+      "status": "ported",
       "priority": "security",
-      "note": "Google Gen AI JS 2.16 public HttpOptions has no fetch/redirect hook for main ApiClient (uses global fetch internally); Python client hook cannot be translated directly. Need a supported SDK transport or safer design; do not globally monkeypatch fetch."
+      "note": "Updated same-major @google/genai minimum to 2.23.0 (first published 2.x with documented HttpOptions.fetch; same dependencies/Node floor). Library-created Gemini and Vertex clients wrap caller/default fetch with origin-bound redirects; actual SDK mocked requests reject cross-origin Location and preserve same-origin/custom transport. Explicit Interactions RequestInit redirect:error; direct Files/Video bytes validate origin, reject redirects. Injected SDK instances are caller-owned."
     },
     {
       "sha": "de087b2290b9f0585daf482a24b6bf1a138a9b16",
@@ -202,9 +202,9 @@
     {
       "sha": "979d0755e519247bc8962a9867eaaad41469cf97",
       "subject": "feat(tinfoil): name the model and output limit in headers a proxy can read (#1705)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Tinfoil public secure.fetch transport labels printable model and minimum positive output limit, preserves caller headers, uses request-local AsyncLocalStorage for discarded max_tokens. Installed JS EHBP seals body only, headers are plaintext and transport origin-bound. Exposes verificationDocument() from public SecureClient API without eager verification."
     },
     {
       "sha": "da68ea7d684d78411ae9825a230e2226ea8e14e7",
@@ -412,9 +412,9 @@
     {
       "sha": "cada5d3fba9594be5e25d997c3be4a56bd850f15",
       "subject": "fix(tinfoil): verify the enclave on first use, and list models without verifying one (#1727)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Attested client factory and SDK import deferred to first enclave request; concurrent dynamic import shared. Public /v1/models catalog uses separate origin-bound HTTPS OpenAI client, configurable API/base/enclave; no secure client or verification call. Other requests continue through attested fetch."
     },
     {
       "sha": "7ed76cec365b9056d4515e64dc7a7a2d49257567",
@@ -475,9 +475,9 @@
     {
       "sha": "27716e0ca8d5dfdd2a434c2d2426209e312d1e6b",
       "subject": "fix(bedrock): read async Converse stream events off the event loop (#1677)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Batch 5 uses native AWS JS async iterables (no blocking boto3 thread needed), and owns Converse/Pegasus streams before first read. Full close-during-in-flight-read guarantee and exact-once closure on every path still need review; do not disposition Python cancellation commit until JS semantics verified."
+      "note": "AWS Smithy already native asynchronous; request-scoped AbortController for Converse streams closes HTTP on pre-first and in-flight reads, plus idempotent iterator ownership; no boto3 thread workarounds, no shared client destruction on stream cancel. Mock in-flight and pre-read tests."
     },
     {
       "sha": "ac79d8641e615f6d59df658956556d2f63b24053",
@@ -510,9 +510,9 @@
     {
       "sha": "d93a4068f5bfe0cd1686f8d35356bb4bab5c4541",
       "subject": "feat: add aclose() and async context manager support to providers (#1683)",
-      "status": "pending",
+      "status": "ported",
       "priority": "new-feature",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Idiomatic close() and Symbol.asyncDispose on BaseProvider and AnyLLM; owned resource cleanup deduplicates, attempts all and propagates first error. AWS Bedrock/control/runtime/S3 and SageMaker library-created SDKs expose destroy(), injected clients remain caller-owned. OpenAI/Anthropic/Google/Mistral/HF/Azure/Tinfoil/etc JS SDKs have no public provider-wide closure; no private methods called."
     },
     {
       "sha": "ee7f7768d79a7fdec4f9bb5eb1c5abe9b7b14881",
@@ -629,9 +629,9 @@
     {
       "sha": "d02c5ce73141a1c0e161da3c7ef326e821015f6b",
       "subject": "fix(video): keep the polling budget over the request and the wait (#1785)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Polling budget covers both retrieval and interval with deadline race; Together and Gemini receive supported request AbortSignal, DeepInfra retrieves local job state, abortable wait; provider timeout errors retained and null waits indefinitely."
     },
     {
       "sha": "9755bcb776eb8a59dcd57613144995b7a6fa7330",

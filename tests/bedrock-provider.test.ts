@@ -2,6 +2,7 @@ import { parseJsonObject, parseJsonObjectArray } from "../src/utils.js";
 import type { JsonObject } from "../src/types.js";
 import { isAsyncIterable, isObject, isString } from "../src/utils.js";
 import {
+  BedrockClient,
   CreateModelInvocationJobCommand,
   GetInferenceProfileCommand,
   GetModelInvocationJobCommand,
@@ -11,11 +12,12 @@ import {
   StopModelInvocationJobCommand,
 } from "@aws-sdk/client-bedrock";
 import {
+  BedrockRuntimeClient,
   ConverseCommand,
   ConverseStreamCommand,
   InvokeModelCommand,
 } from "@aws-sdk/client-bedrock-runtime";
-import { GetObjectCommand } from "@aws-sdk/client-s3";
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -1960,4 +1962,72 @@ it("closes an opened Converse source before the first read", async () => {
   await result[Symbol.asyncIterator]().return?.();
   expect(next).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("aborts Converse HTTP ownership before closing during an in-flight read", async () => {
+  let signal: AbortSignal | undefined;
+  let started: () => void = () => {
+    throw new Error("read reservation not initialized");
+  };
+  const reading = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  const close = vi.fn().mockResolvedValue({ done: true });
+  const source = {
+    next() {
+      started();
+      return new Promise((_resolve, reject) =>
+        signal?.addEventListener(
+          "abort",
+          () => {
+            reject(new Error("request aborted"));
+          },
+          { once: true },
+        ),
+      );
+    },
+    return: close,
+    [Symbol.asyncIterator]() {
+      return this;
+    },
+  };
+  const send = vi.fn((_command, options: { abortSignal: AbortSignal }) => {
+    signal = options.abortSignal;
+    return Promise.resolve({ stream: source });
+  });
+  const stream = await provider(send).completion({
+    model: "model",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in stream)) throw new Error("expected stream");
+  const iterator = stream[Symbol.asyncIterator]();
+  const pending = iterator.next();
+  await reading;
+  await iterator.return?.();
+  await expect(pending).resolves.toMatchObject({ done: true });
+  expect(signal?.aborted).toBe(true);
+  expect(close).toHaveBeenCalledTimes(1);
+});
+it("closes only owned AWS clients, even on repeated disposal", async () => {
+  const control = vi.spyOn(BedrockClient.prototype, "destroy").mockImplementation(() => undefined);
+  const runtime = vi
+    .spyOn(BedrockRuntimeClient.prototype, "destroy")
+    .mockImplementation(() => undefined);
+  const s3 = vi.spyOn(S3Client.prototype, "destroy").mockImplementation(() => undefined);
+  try {
+    const injected = new BedrockRuntimeClient({ region: "us-east-1" });
+    const provider = new BedrockProvider(
+      { clientOptions: { region: "us-east-1" } },
+      { runtime: injected },
+    );
+    await Promise.all([provider.close(), provider[Symbol.asyncDispose]()]);
+    expect(control).toHaveBeenCalledTimes(1);
+    expect(runtime).not.toHaveBeenCalled();
+    expect(s3).toHaveBeenCalledTimes(1);
+  } finally {
+    control.mockRestore();
+    runtime.mockRestore();
+    s3.mockRestore();
+  }
 });

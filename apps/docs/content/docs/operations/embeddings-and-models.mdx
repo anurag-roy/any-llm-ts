@@ -54,10 +54,16 @@ vector in an inner array:
 ```ts
 await gemini.embedding({
   model: "gemini-embedding-2",
-  input: ["standalone text", [{ type: "text", text: "caption" }, {
-    type: "image_url",
-    image_url: { url: "data:image/png;base64,..." },
-  }]],
+  input: [
+    "standalone text",
+    [
+      { type: "text", text: "caption" },
+      {
+        type: "image_url",
+        image_url: { url: "data:image/png;base64,..." },
+      },
+    ],
+  ],
 });
 ```
 

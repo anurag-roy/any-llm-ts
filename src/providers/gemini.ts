@@ -1,3 +1,4 @@
+import { originBoundFetch } from "../redirects.js";
 import { includeWhen } from "../utils.js";
 import type { JsonValue } from "../types.js";
 import { parseJsonObject } from "../utils.js";
@@ -382,14 +383,18 @@ function mergeClientOptions(
   const clientOptions = {
     ...options.clientOptions,
   } as GoogleGenAIOptions;
+  const httpOptions = geminiDeveloperHttpOptions(
+    clientOptions.httpOptions,
+    apiBase,
+    resolvedMaxRetries(options),
+  );
   return {
     ...clientOptions,
     apiKey: resolveApiKey(options),
-    httpOptions: geminiDeveloperHttpOptions(
-      clientOptions.httpOptions,
-      apiBase,
-      resolvedMaxRetries(options),
-    ),
+    httpOptions: {
+      ...httpOptions,
+      fetch: originBoundFetch(httpOptions.fetch),
+    },
   };
 }
 
@@ -1671,8 +1676,9 @@ export class GeminiProvider extends BaseProvider {
       getEnvironmentVariable("GEMINI_API_KEY") ??
       getEnvironmentVariable("GOOGLE_API_KEY");
     this.client = client ?? new GoogleGenAI(mergeClientOptions(options, apiBase));
+    const fileApiBase = namedGeminiBaseUrl(incomingGeminiHttpOptions(options)) ?? apiBase;
     this.fileAuth = {
-      ...includeWhen(!(apiBase === undefined), { apiBase }),
+      ...includeWhen(fileApiBase !== undefined, { apiBase: fileApiBase }),
       ...includeWhen(!(apiKey === undefined), { apiKey }),
     };
     const clientOptions = isJsonObject(options.clientOptions) ? options.clientOptions : undefined;
@@ -2046,7 +2052,11 @@ export class GeminiProvider extends BaseProvider {
     });
   }
 
-  override retrieveVideo(videoId: string, providerOptions: JsonObject = {}): Promise<VideoJob> {
+  override retrieveVideo(
+    videoId: string,
+    providerOptions: JsonObject = {},
+    signal?: AbortSignal,
+  ): Promise<VideoJob> {
     if (!this.metadata.capabilities.videoGeneration)
       return super.retrieveVideo(videoId, providerOptions);
     return this.execute(async () => {
@@ -2056,36 +2066,31 @@ export class GeminiProvider extends BaseProvider {
           api_version: this.interactionsVersion,
         }),
       };
-      return convertInteractionToVideoJob(await this.interactionsGet(videoId, request), "");
+      return convertInteractionToVideoJob(await this.interactionsGet(videoId, request, signal), "");
     });
   }
 
   override downloadVideo(url: string, providerOptions: JsonObject = {}): Promise<Uint8Array> {
     if (this.providerName !== "gemini") return super.downloadVideo(url, providerOptions);
-    let hostname: string | undefined;
+    let origin: string | undefined;
     try {
-      hostname = new URL(url).hostname;
+      const parsed = new URL(url);
+      if (parsed.username === "" && parsed.password === "") origin = parsed.origin;
     } catch {
-      hostname = undefined;
+      origin = undefined;
     }
-    if (hostname !== "generativelanguage.googleapis.com") {
+    if (origin !== "https://generativelanguage.googleapis.com") {
       return super.downloadVideo(url, providerOptions);
     }
     return this.execute(async () => {
-      // SAFETY: The GenAI client optionally exposes files.download; tests inject the same surface.
-      const client = this.client as { files?: { download?: unknown } };
-      const files = client.files;
-      if (isObject(files) && isFunction(files.download)) {
-        // SAFETY: isFunction established callability; tests and the GenAI SDK share this download contract.
-        const download = files.download as (
-          request: { file: string } & JsonObject,
-        ) => Promise<ArrayBuffer | Buffer | Uint8Array>;
-        const bytes = await download({ file: url, ...providerOptions });
-        if (bytes instanceof Uint8Array) return bytes;
-        if (bytes instanceof ArrayBuffer) return new Uint8Array(bytes);
-        throw new TypeError("Gemini files.download did not return video bytes.");
-      }
+      // The JS SDK's files.download writes to a destination file (Promise<void>),
+      // and its core transport has no redirect option. Use direct HTTPS for bytes.
+      const timeout = isNumber(providerOptions.timeout) ? providerOptions.timeout : undefined;
       return downloadVideoUrl(url, {
+        redirect: "error",
+        ...includeWhen(timeout !== undefined, {
+          signal: timeout === undefined ? undefined : AbortSignal.timeout(timeout * 1000),
+        }),
         headers: {
           ...includeWhen(isString(this.fileAuth.apiKey), {
             "x-goog-api-key": this.fileAuth.apiKey,
@@ -2135,7 +2140,11 @@ export class GeminiProvider extends BaseProvider {
     });
   }
 
-  private interactionsGet(videoId: string, params: JsonObject = {}): Promise<GeminiInteraction> {
+  private interactionsGet(
+    videoId: string,
+    params: JsonObject = {},
+    signal?: AbortSignal,
+  ): Promise<GeminiInteraction> {
     // SAFETY: The GenAI client optionally exposes interactions.get; tests inject the same surface.
     const client = this.client as { interactions?: { get?: unknown } };
     const interactions = client.interactions;
@@ -2146,8 +2155,11 @@ export class GeminiProvider extends BaseProvider {
     const get = interactions.get as (
       id: string,
       request?: JsonObject,
+      options?: { fetchOptions: RequestInit },
     ) => Promise<GeminiInteraction>;
-    return get(videoId, params);
+    return get.call(interactions, videoId, params, {
+      fetchOptions: { redirect: "error", ...includeWhen(signal !== undefined, { signal }) },
+    });
   }
 
   private interactionsCreate(
@@ -2162,8 +2174,9 @@ export class GeminiProvider extends BaseProvider {
     // SAFETY: isFunction established callability; tests and the GenAI SDK share this create contract.
     const create = interactions.create as (
       request: GeminiInteractionCreateParams,
+      options?: { fetchOptions: RequestInit },
     ) => Promise<AsyncIterable<unknown> | GeminiInteraction>;
-    return create(params);
+    return create.call(interactions, params, { fetchOptions: { redirect: "error" } });
   }
 
   private completionRequest(params: CompletionParams): GenerateContentParameters {

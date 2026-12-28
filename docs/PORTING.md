@@ -46,9 +46,9 @@ Composition keeps the public client stable even when a provider adapter has a co
 
 ## Current scope
 
-The last fully resolved source baseline is commit `36e436aefc5b801c42d950207266a23df31523da` with:
+The last fully resolved source baseline is commit `7e63caa6b5cb0009c7732e937a62874e58e627b7` with:
 
-- the same 56 registered provider names and the same stateless operation set
+- the same 58 registered provider names and the same stateless operation set
   (`typesafe` is omitted: Python-only SDK and a `decide` API, not chat completions);
 - native adapters for Anthropic, Google Gen AI, Bedrock, SageMaker, Azure AI Inference, Cohere,
   DeepSeek, DeepInfra, GitHub Models, Hugging Face, Liner, Meta, Mistral, OpenRouter, Otari, Tinfoil, Together, Voyage, and watsonx;
@@ -66,12 +66,14 @@ Python batch flags are intentionally disabled for Azure and Vertex Anthropic bec
 clients do not expose message batches. Voyage's inherited Messages flag is also disabled because
 that SDK provides embeddings only.
 
-### Upstream catch-up in progress
+### Upstream catch-up ledger and historical batches
 
-The source manifest above still records the last fully resolved baseline. The separate
+The source manifest above records the fully resolved fixed cutoff. The separate
 [`parity/upstream-sync.json`](../parity/upstream-sync.json) records the current first-parent
 upstream inventory, including ported, already-covered, not-applicable and pending commits.
-It is not a claim of completed parity. Pending entries should be assessed against the
+All 133 first-parent commits from the previous baseline are dispositioned: 90 ported, 18
+already covered, 25 not applicable. This is a code-and-mock-test scope, not evidence of live
+provider compatibility. Future pending entries should be assessed against the
 TypeScript architecture, ported when relevant, and tested before advancing the source manifest.
 Prioritize credential/redirect safety and stream correctness; then review new providers,
 request conversions, usage accounting, Messages bridges and docs.
@@ -86,9 +88,8 @@ The second batch hardens redirects in library-created Anthropic-family SDKs and 
 JS inference pipeline. It refuses cross-origin redirects rather than forwarding credentials
 to a redirect target. Same-origin HTTP redirects remain supported by the Anthropic fetch
 wrapper; explicit manual redirects remain manual. Custom SDK instances and transports must
-honor their own redirect security contract. The Google Gen AI JS transport does not expose
-the Python client's equivalent redirect hook in the installed version, so that item remains
-open, rather than mutating a process-global fetch implementation.
+honor their own redirect security contract. At the time of that batch the installed Google Gen AI SDK had no public redirect hook. The ninth
+batch updates it to the first supported same-major version and resolves the issue.
 
 Completion streams on OpenAI-compatible adapters, Azure and Hugging Face now report naturally
 exhausted unfinished choices as provider errors while allowing a caller to cancel. A trailing
@@ -100,15 +101,14 @@ live provider's transport behavior.
 The third catch-up batch adds Sarvam and Verda (58 registered providers including these
 post-baseline additions). Sarvam uses the existing OpenAI-compatible SDK wire format for its
 versioned REST API, with subscription-key authentication and origin-bound requests, not a Python
-SDK dependency. Verda is a registry-defined compatible provider. The parity test overlays
-these two individually reviewed changes on the unchanged baseline; neither adapter has been
+SDK dependency. Verda is a registry-defined compatible provider. The reconciled parity manifest includes both providers; neither adapter has been
 verified against a live provider by this run.
 
 The fourth batch updates the Groq, Nebius, MiniMax, Together, xAI and Ollama provider contracts;
 allows clients to opt out of configured environment API keys; and improves SDK-shaped AWS errors,
 explicit cache-read zero counts, and normalized cached/reasoning-token details. Hugging Face and
 watsonx streams retain one completion ID, and watsonx rejects naturally exhausted unfinished
-choices. The baseline capability matrix remains unchanged (MiniMax vision is an explicit overlay).
+choices. The reconciled capability matrix includes MiniMax vision.
 
 The fifth catch-up batch covers Bedrock Converse and Pegasus, Liner and Otari completion stream
 termination, plus native Gemini finish reasons and empty-page model pagination. Bedrock now
@@ -129,7 +129,22 @@ countTokens, normalized grounded citations, assistant text/refusal replay and co
 tool/output options. Cohere batches text-only lists with per-index validation; SambaNova,
 Together and LM Studio return locally encoded float32 base64 data without forwarding an unsupported
 encoding parameter; SageMaker accepts bare TEI vectors. Voyage API-base handling is covered by
-SDK wire regression. The Gemini JS SDK still does not expose a supported redirect hook.
+SDK wire regression.
+
+The eighth catch-up batch adds Mistral seed, service tier, reasoning effort and narrow pre-stream
+sampling retry; SageMaker incremental streaming records and usage-only chunks; XML trailing
+choice ordering; the Inception wind-down warning and clearer provider errors.
+
+The ninth batch completes the fixed inventory. @google/genai 2.23.0 introduces public
+HttpOptions.fetch (the first 2.x version with that hook); library-created Gemini and Vertex
+clients wrap the configured/default fetch to block cross-origin redirects. Interactions and
+credential-bearing direct file/video downloads also reject redirects. Injected SDK instances
+remain caller-owned. Tinfoil routing labels are intentionally plaintext to the proxy, while
+completion bodies still traverse enclave-attested transport. Model listing uses a separate
+public HTTPS catalog and verification remains lazy. AWS Converse cancellation aborts the owned
+HTTP request, including pre-first-read and in-flight reads. Explicit close()/async disposal
+releases library-owned SDK clients that expose a public close or destroy operation; injected
+clients remain caller-owned. Video polling applies one budget across requests and waits.
 
 ## Adding the next native adapter
 

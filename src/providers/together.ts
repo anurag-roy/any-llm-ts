@@ -362,10 +362,17 @@ export class TogetherProvider extends OpenAIProvider {
     });
   }
 
-  override retrieveVideo(videoId: string, providerOptions: JsonObject = {}): Promise<VideoJob> {
+  override retrieveVideo(
+    videoId: string,
+    providerOptions: JsonObject = {},
+    signal?: AbortSignal,
+  ): Promise<VideoJob> {
     return this.execute(async () =>
       convertTogetherVideoJob(
-        await this.client.get(togetherVideosUrl(this.client.baseURL, videoId), providerOptions),
+        await this.client.get(togetherVideosUrl(this.client.baseURL, videoId), {
+          ...providerOptions,
+          ...includeWhen(signal !== undefined, { signal }),
+        }),
       ),
     );
   }

@@ -2885,3 +2885,66 @@ it("uses the same tool and structured-output converters in Gemini batch records"
     },
   ]);
 });
+
+it.each([false, true])(
+  "real Gemini SDK transport rejects cross-origin redirect (stream=%s)",
+  async (stream) => {
+    const requested: string[] = [];
+    const customFetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      requested.push(new Request(input, init).url);
+      expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("test-key");
+      expect(init?.redirect).toBe("manual");
+      return new Response(null, {
+        status: 307,
+        headers: { location: "https://attacker.example/steal" },
+      });
+    });
+    const provider = new GeminiProvider({
+      apiKey: "test-key",
+      apiBase: "https://gemini.example",
+      clientOptions: { httpOptions: { fetch: customFetch } },
+      maxRetries: 0,
+    });
+    await expect(
+      provider.completion({
+        model: "gemini-test",
+        stream,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    ).rejects.toThrow(/redirect blocked/u);
+    expect(customFetch).toHaveBeenCalledTimes(1);
+    expect(new URL(requested[0] ?? "").origin).toBe("https://gemini.example");
+  },
+);
+it("real Gemini SDK transport follows same-origin redirect and preserves user fetch", async () => {
+  const customFetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValueOnce(
+      new Response(null, { status: 307, headers: { location: "/same-origin" } }),
+    )
+    .mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            { index: 0, finishReason: "STOP", content: { role: "model", parts: [{ text: "ok" }] } },
+          ],
+        }),
+        { headers: { "content-type": "application/json" } },
+      ),
+    );
+  const provider = new GeminiProvider({
+    apiKey: "test-key",
+    apiBase: "https://gemini.example",
+    clientOptions: { httpOptions: { fetch: customFetch } },
+    maxRetries: 0,
+  });
+  await expect(
+    provider.completion({ model: "gemini-test", messages: [{ role: "user", content: "hi" }] }),
+  ).resolves.toMatchObject({ choices: [{ message: { content: "ok" } }] });
+  expect(customFetch).toHaveBeenCalledTimes(2);
+  const second = customFetch.mock.calls[1];
+  expect(new Request(second?.[0] ?? "https://unexpected.example", second?.[1]).url).toBe(
+    "https://gemini.example/same-origin",
+  );
+  expect(new Headers(second?.[1]?.headers).get("x-goog-api-key")).toBe("test-key");
+});

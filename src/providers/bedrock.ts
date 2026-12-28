@@ -69,6 +69,7 @@ import {
   getEnvironmentVariable,
   isAsyncIterable,
   iterateClosing,
+  abortOnStreamReturn,
   produceClosingAsyncIterable,
   rejectMaxRetries,
   resolveOutputTokenLimit,
@@ -1670,6 +1671,18 @@ export class BedrockProvider extends BaseProvider {
     this.control = resolved.control;
     this.runtime = resolved.runtime;
     this.s3 = resolved.s3;
+    if (clients.control === undefined && resolved.control instanceof BedrockClient)
+      this.ownResource(resolved.control, () => {
+        if (resolved.control instanceof BedrockClient) resolved.control.destroy();
+      });
+    if (clients.runtime === undefined && resolved.runtime instanceof BedrockRuntimeClient)
+      this.ownResource(resolved.runtime, () => {
+        if (resolved.runtime instanceof BedrockRuntimeClient) resolved.runtime.destroy();
+      });
+    if (clients.s3 === undefined && resolved.s3 instanceof S3Client)
+      this.ownResource(resolved.s3, () => {
+        if (resolved.s3 instanceof S3Client) resolved.s3.destroy();
+      });
     const apiBase = options.apiBase ?? getEnvironmentVariable("AWS_ENDPOINT_URL_BEDROCK_RUNTIME");
     this.metadata = completeProviderMetadata({
       capabilities: { ...bedrockCapabilities },
@@ -1797,17 +1810,27 @@ export class BedrockProvider extends BaseProvider {
     if (params.stream === true) {
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
       const command = new ConverseStreamCommand(request as never);
-      const response = await (requestOptions === undefined
-        ? this.runtime.send(command)
-        : this.runtime.send(command, requestOptions));
+      const controller = new AbortController();
+      const signal =
+        requestOptions === undefined
+          ? controller.signal
+          : AbortSignal.any([controller.signal, requestOptions.abortSignal]);
+      const response = await this.runtime.send(command, { abortSignal: signal });
       if (!isAsyncIterable(response.stream)) {
         throw new TypeError("Bedrock returned an empty Converse stream.");
       }
       const normalized = requireFinishedChoices(
-        normalizeStream(response.stream, params.model, requestIdOf(response)),
+        normalizeStream(
+          iterateClosing(abortOnStreamReturn(response.stream, controller)),
+          params.model,
+          requestIdOf(response),
+        ),
         "bedrock",
       );
-      return this.protectStream(stops.length > 0 ? cutStreamAtStop(normalized, stops) : normalized);
+      return abortOnStreamReturn(
+        this.protectStream(stops.length > 0 ? cutStreamAtStop(normalized, stops) : normalized),
+        controller,
+      );
     }
     // SAFETY: The provider contract establishes the asserted representation at this boundary.
     const command = new ConverseCommand(request as never);

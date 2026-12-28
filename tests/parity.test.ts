@@ -1,19 +1,13 @@
 import { isBoolean, isFunction } from "../src/utils.js";
 import { describe, expect, it } from "vitest";
 
+import syncLedger from "../parity/upstream-sync.json" with { type: "json" };
 import sourceParity from "../parity/python-source.json" with { type: "json" };
 import * as publicApi from "../src/index.js";
 import { AnyLLM } from "../src/index.js";
 import type { ProviderCapabilities } from "../src/index.js";
 
 const knownProviderGaps = [] as const;
-// These post-baseline providers are individually ported in the catch-up ledger.
-// Keep the old source manifest honest until every pending upstream commit is resolved.
-const catchupProviders = {
-  sarvam: ["completion", "listModels", "messages", "reasoning", "streaming"],
-  verda: ["completion", "listModels", "messages", "reasoning", "responses", "streaming", "vision"],
-} as const satisfies Record<string, readonly (keyof ProviderCapabilities)[]>;
-
 const knownOperationGaps = [] as const;
 
 const knownCapabilityGaps = {
@@ -24,6 +18,13 @@ const knownCapabilityGaps = {
 } satisfies Partial<Record<keyof ProviderCapabilities, readonly string[]>>;
 
 describe("Python source parity contract", () => {
+  it("keeps the source manifest at the fully dispositioned inventory cutoff", () => {
+    expect(syncLedger.inventoryThrough).toBe(sourceParity.source.commit);
+    expect(syncLedger.entries).toHaveLength(133);
+    expect(new Set(syncLedger.entries.map((entry) => entry.sha)).size).toBe(133);
+    expect(syncLedger.entries.filter((entry) => entry.status === "pending")).toEqual([]);
+  });
+
   it("tracks the exact provider-name gap", () => {
     const implemented = new Set(AnyLLM.getSupportedProviders());
     const missing = sourceParity.providers.filter((provider) => !implemented.has(provider));
@@ -32,7 +33,7 @@ describe("Python source parity contract", () => {
     );
 
     expect(missing).toEqual(knownProviderGaps);
-    expect(unexpected.toSorted()).toEqual(Object.keys(catchupProviders).toSorted());
+    expect(unexpected.toSorted()).toEqual([]);
   });
 
   it("tracks the exact stateless-operation gap", () => {
@@ -82,28 +83,17 @@ describe("Python source parity contract", () => {
           : [],
       );
       const expected = sourceProviders.filter((provider) => !gaps.has(provider));
-      const incremental = Object.entries(catchupProviders)
-        .filter(([, caps]) => caps.some((key) => key === capability))
-        .map(([name]) => name);
       const actual = metadata
         .filter((provider) => provider.capabilities[capability])
         .map((provider) => provider.name)
         .toSorted();
 
-      expect(actual, capability).toEqual(
-        [
-          ...new Set([
-            ...expected,
-            ...incremental,
-            ...(capability === "vision" ? ["minimax"] : []),
-          ]),
-        ].toSorted(),
-      );
+      expect(actual, capability).toEqual(expected.toSorted());
     }
   });
 
   it("matches Python provider tiers", () => {
-    const verified = new Set([...sourceParity.verifiedProviders, "verda"]);
+    const verified = new Set(sourceParity.verifiedProviders);
     for (const metadata of AnyLLM.getAllProviderMetadata()) {
       expect(metadata.tier, metadata.name).toBe(
         verified.has(metadata.name) ? "verified" : "community",

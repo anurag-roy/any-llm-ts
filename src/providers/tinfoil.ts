@@ -1,16 +1,31 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { VerificationDocument } from "tinfoil";
 import type { ClientOptions } from "openai";
 import OpenAI from "openai";
 
 import { MissingApiKeyError, ProviderError, UnsupportedParameterError } from "../errors.js";
-import type { JsonObject, JsonValue, ProviderOptions } from "../types.js";
+import type {
+  ChatCompletion,
+  ChatCompletionChunk,
+  CompletionOperationOptions,
+  CompletionParams,
+  JsonObject,
+  JsonValue,
+  Model,
+  ProviderOptions,
+} from "../types.js";
 import {
   getEnvironmentVariable,
   includeWhen,
   isJsonValue,
+  isJsonObject,
+  isNumber,
   isObject,
   isString,
   resolvedMaxRetries,
 } from "../utils.js";
+import { originBoundFetch } from "../redirects.js";
+import { listedModel } from "../model.js";
 import { OpenAIProvider } from "./openai.js";
 
 type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -45,11 +60,13 @@ export interface TinfoilSecureClientOptions {
 export interface TinfoilSecureClientLike {
   fetch: Fetch;
   getBaseURL(): string | undefined;
+  getVerificationDocument?(): VerificationDocument | undefined;
   ready(): Promise<void>;
 }
 
 export interface TinfoilProviderClients {
   client?: OpenAI;
+  modelListClient?: OpenAI;
   createSecureClient?: (options: TinfoilSecureClientOptions) => TinfoilSecureClientLike;
 }
 
@@ -204,22 +221,27 @@ function rewritePlaceholderUrl(
 
 function loadSecureClient(options: TinfoilSecureClientOptions): TinfoilSecureClientLike {
   let inner: TinfoilSecureClientLike | undefined;
-  const loaded = async (): Promise<TinfoilSecureClientLike> => {
-    if (inner !== undefined) return inner;
-    try {
-      const mod = await import("tinfoil");
-      inner = new mod.SecureClient(options);
-      return inner;
-    } catch (error) {
-      throw new ProviderError(
-        "tinfoil requires the tinfoil package and Node.js 22.23.4 or newer.",
-        { cause: error, provider: "tinfoil" },
-      );
-    }
+  let loading: Promise<TinfoilSecureClientLike> | undefined;
+  const loaded = (): Promise<TinfoilSecureClientLike> => {
+    loading ??= (async () => {
+      try {
+        const mod = await import("tinfoil");
+        inner = new mod.SecureClient(options);
+        return inner;
+      } catch (error) {
+        loading = undefined;
+        throw new ProviderError(
+          "tinfoil requires the tinfoil package and Node.js 22.23.4 or newer.",
+          { cause: error, provider: "tinfoil" },
+        );
+      }
+    })();
+    return loading;
   };
   return {
     fetch: async (input, init) => (await loaded()).fetch(input, init),
     getBaseURL: () => inner?.getBaseURL(),
+    getVerificationDocument: () => inner?.getVerificationDocument?.(),
     ready: async () => {
       const client = await loaded();
       await client.ready();
@@ -227,36 +249,112 @@ function loadSecureClient(options: TinfoilSecureClientOptions): TinfoilSecureCli
   };
 }
 
+function positiveLimit<Value>(value: Value): number | undefined {
+  return isNumber(value) && Number.isInteger(value) && value > 0 ? value : undefined;
+}
+
+function labeledHeaders(
+  input: string | URL | Request,
+  init: RequestInit | undefined,
+  callerLimit: number | undefined,
+): Headers {
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined),
+  );
+  // OpenAI's JSON requests carry their serialized body in fetch's init. Multipart
+  // and streaming bodies are intentionally not read or buffered for labeling.
+  if (!isString(init?.body)) return headers;
+  let body: unknown;
+  try {
+    body = JSON.parse(init.body);
+  } catch {
+    return headers;
+  }
+  if (!isJsonObject(body)) return headers;
+  if (!headers.has("X-Tinfoil-Model") && isString(body.model) && /^[ -~]+$/u.test(body.model))
+    headers.set("X-Tinfoil-Model", body.model);
+  const limits = [body.max_tokens, body.max_completion_tokens, body.max_output_tokens]
+    .map(positiveLimit)
+    .filter(isNumber);
+  if (callerLimit !== undefined && body.max_completion_tokens !== undefined)
+    limits.push(callerLimit);
+  if (!headers.has("X-Tinfoil-Max-Output-Tokens") && limits.length > 0)
+    headers.set("X-Tinfoil-Max-Output-Tokens", String(Math.min(...limits)));
+  return headers;
+}
+
+interface AttestedClient {
+  client: OpenAI;
+  verificationDocument(): VerificationDocument | undefined;
+}
+
 function createAttestedOpenAI(
   sdk: TinfoilSdkOptions,
   options: ProviderOptions,
   createSecureClient: (options: TinfoilSecureClientOptions) => TinfoilSecureClientLike,
-): OpenAI {
-  const secure = createSecureClient(sdk.secure);
+  limits: AsyncLocalStorage<number | undefined>,
+): AttestedClient {
+  let secure: TinfoilSecureClientLike | undefined;
+  let verified = false;
   const fetch: Fetch = async (input, init) => {
+    secure ??= createSecureClient(sdk.secure);
     await secure.ready();
+    verified = true;
     const resolvedBase = sdk.apiBase ?? secure.getBaseURL();
     const request = resolvedBase === undefined ? input : rewritePlaceholderUrl(input, resolvedBase);
-    return secure.fetch(request, init);
+    return secure.fetch(request, {
+      ...init,
+      headers: labeledHeaders(input, init, limits.getStore()),
+    });
   };
   const maxRetries = resolvedMaxRetries(options);
   // SAFETY: Leftover Tinfoil clientOptions are JSON OpenAI constructor fields.
-  return new OpenAI({
+  const client = new OpenAI({
     ...(sdk.openai as Omit<ClientOptions, "apiKey" | "baseURL" | "fetch">),
     apiKey: sdk.apiKey,
     baseURL: sdk.apiBase ?? PLACEHOLDER_BASE_URL,
     fetch,
     ...includeWhen(maxRetries !== undefined, { maxRetries }),
   });
+  return {
+    client,
+    verificationDocument: () => (verified ? secure?.getVerificationDocument?.() : undefined),
+  };
+}
+
+/** Public model catalog does not require enclave attestation. Only this route uses ordinary HTTPS. */
+function createCatalogClient(sdk: TinfoilSdkOptions, options: ProviderOptions): OpenAI {
+  const baseURL =
+    sdk.apiBase ??
+    (sdk.secure.enclaveURL === undefined
+      ? "https://inference.tinfoil.sh/v1/"
+      : new URL("/v1/", sdk.secure.enclaveURL).toString());
+  const maxRetries = resolvedMaxRetries(options);
+  // SAFETY: Parsed JSON OpenAI constructor fields; baseURL and transport are fixed here.
+  return new OpenAI({
+    ...(sdk.openai as Omit<ClientOptions, "apiKey" | "baseURL" | "fetch">),
+    apiKey: sdk.apiKey,
+    baseURL,
+    fetch: originBoundFetch(),
+    ...includeWhen(maxRetries !== undefined, { maxRetries }),
+  });
 }
 
 /** Tinfoil adapter: OpenAI-compatible APIs over the attested enclave transport. */
 export class TinfoilProvider extends OpenAIProvider {
+  private readonly limits: AsyncLocalStorage<number | undefined>;
+  private readonly attested: AttestedClient | undefined;
+  private readonly catalog: OpenAI;
+
   constructor(options: ProviderOptions = {}, clients: TinfoilProviderClients = {}) {
     const sdk = tinfoilSdkOptions(options);
-    const client =
-      clients.client ??
-      createAttestedOpenAI(sdk, options, clients.createSecureClient ?? loadSecureClient);
+    const limits = new AsyncLocalStorage<number | undefined>();
+    const attested =
+      clients.client === undefined
+        ? createAttestedOpenAI(sdk, options, clients.createSecureClient ?? loadSecureClient, limits)
+        : undefined;
+    const client = clients.client ?? attested?.client;
+
     const providerOptions: ProviderOptions = {
       ...options,
       apiKey: sdk.apiKey,
@@ -275,5 +373,33 @@ export class TinfoilProvider extends OpenAIProvider {
       providerOptions,
       client,
     );
+    this.limits = limits;
+    this.attested = attested;
+    this.catalog = clients.modelListClient ?? clients.client ?? createCatalogClient(sdk, options);
+  }
+
+  override completion(
+    params: CompletionParams,
+    operation: CompletionOperationOptions = {},
+  ): Promise<AsyncIterable<ChatCompletionChunk> | ChatCompletion> {
+    const droppedLimit =
+      params.maxCompletionTokens === undefined ? undefined : positiveLimit(params.maxTokens);
+    return this.limits.run(droppedLimit, () => super.completion(params, operation));
+  }
+
+  verificationDocument(): VerificationDocument | undefined {
+    return this.attested?.verificationDocument();
+  }
+
+  override listModels(providerOptions: JsonObject = {}): Promise<Model[]> {
+    return this.execute(async () => {
+      const page = await this.catalog.models.list(providerOptions);
+      const models: Model[] = [];
+      for await (const model of page) {
+        const normalized = listedModel(model, { ownedBy: "unknown" });
+        if (normalized !== undefined) models.push(normalized);
+      }
+      return models;
+    });
   }
 }

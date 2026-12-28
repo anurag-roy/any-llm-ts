@@ -34,13 +34,13 @@ Each `ProviderMetadata` object includes:
 
 ## Adapter categories
 
-| Adapter                      | Providers                                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| OpenAI and OpenAI-compatible | `openai`, `azureopenai`, plus compatible registry rows                                                             |
-| Anthropic                    | `anthropic`, `azureanthropic`, `vertexaianthropic`                                                                 |
-| Google Gen AI                | `gemini`, `vertexai`                                                                                               |
-| AWS                          | `bedrock`, `sagemaker`                                                                                             |
-| Other native integrations    | `azure`, `cohere`, `github`, `huggingface`, `meta`, `mistral`, `otari`, `tinfoil`, `together`, `voyage`, `watsonx` |
+| Adapter                      | Providers                                                                                                                    |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| OpenAI and OpenAI-compatible | `openai`, `azureopenai`, plus compatible registry rows                                                                       |
+| Anthropic                    | `anthropic`, `azureanthropic`, `vertexaianthropic`                                                                           |
+| Google Gen AI                | `gemini`, `vertexai`                                                                                                         |
+| AWS                          | `bedrock`, `sagemaker`                                                                                                       |
+| Other native integrations    | `azure`, `cohere`, `github`, `huggingface`, `meta`, `mistral`, `otari`, `sarvam`, `tinfoil`, `together`, `voyage`, `watsonx` |
 
 Provider registration indicates API compatibility. It is not a claim that every provider, model,
 region, account tier, and operation is continuously tested with live credentials.
@@ -48,3 +48,9 @@ region, account tier, and operation is continuously tested with live credentials
 The parity manifest records the Python source commit, provider names, operations, capability
 matrix, and verified set. CI compares that manifest with the runtime registry so future source
 updates produce an explicit, reviewable parity gap.
+
+Tinfoil model listing uses its public HTTPS catalog without verifying an enclave. Completion and
+embedding calls still use the attested SDK. The routing headers `X-Tinfoil-Model` and
+`X-Tinfoil-Max-Output-Tokens` expose the model name and output limit to the proxy; request
+content remains protected by the configured attested transport. `TinfoilProvider.verificationDocument()`
+returns the SDK's latest verification document after an attested request.

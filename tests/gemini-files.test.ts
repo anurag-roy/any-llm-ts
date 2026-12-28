@@ -254,6 +254,7 @@ describe("Gemini Files API", () => {
       expect.objectContaining({
         headers: expect.objectContaining({ "x-goog-api-key": "test-key" }),
         method: "GET",
+        redirect: "error",
       }),
     );
   });
@@ -268,4 +269,23 @@ describe("Gemini Files API", () => {
     delete process.env.GOOGLE_CLOUD_PROJECT;
     delete process.env.GOOGLE_CLOUD_LOCATION;
   });
+});
+
+it("refuses a credential-bearing download to an untrusted metadata URI", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  try {
+    const provider = new GeminiProvider(
+      { apiKey: "test-key" },
+      fakeGemini({
+        get: vi.fn().mockResolvedValue({ ...GENERATED, downloadUri: "https://other.example/file" }),
+      }),
+    );
+    await expect(provider.downloadFile({ fileId: "gen-1" })).rejects.toThrow(
+      /outside the configured or official API origin/u,
+    );
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

@@ -329,7 +329,12 @@ export class SageMakerProvider extends BaseProvider {
     if (options.maxRetries !== undefined) rejectMaxRetries("sagemaker");
     super(options);
     const apiBase = options.apiBase ?? getEnvironmentVariable("SAGEMAKER_ENDPOINT_URL");
-    this.client = client ?? createSageMakerClient(options);
+    const resolved = client ?? createSageMakerClient(options);
+    this.client = resolved;
+    if (client === undefined && resolved instanceof SageMakerRuntimeClient)
+      this.ownResource(resolved, () => {
+        resolved.destroy();
+      });
     this.metadata = completeProviderMetadata({
       capabilities: { ...sagemakerCapabilities },
       documentationUrl: "https://aws.amazon.com/sagemaker/",

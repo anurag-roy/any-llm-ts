@@ -1,4 +1,4 @@
-import { includeWhen } from "../utils.js";
+import { originBoundFetch } from "../redirects.js";
 import { GoogleGenAI, type GoogleGenAIOptions } from "@google/genai";
 import type OpenAI from "openai";
 
@@ -52,7 +52,7 @@ function createVertexAIClient(options: ProviderOptions): GoogleGenAI {
     location,
     project,
     vertexai: true,
-    ...includeWhen(!(httpOptions === undefined), { httpOptions }),
+    httpOptions: { ...httpOptions, fetch: originBoundFetch(httpOptions?.fetch) },
   });
 }
 

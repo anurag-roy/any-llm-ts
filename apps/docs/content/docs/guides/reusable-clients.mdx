@@ -60,3 +60,21 @@ const llm = AnyLLM.fromProvider(new CompanyProvider(options));
 
 Use `registerProvider()` instead when multiple parts of the application should create the adapter
 by name.
+
+## Closing a reusable client
+
+When shutting down the application, close reusable clients after their requests and streams finish:
+
+```ts
+const llm = AnyLLM.create("bedrock");
+try {
+  // Invoke the client.
+} finally {
+  await llm.close();
+}
+```
+
+Environments with async disposal can use `await using llm = AnyLLM.create("bedrock")`.
+The SDK destroys library-owned AWS clients that expose public resource cleanup. Other JavaScript
+SDKs with no public client-wide disposal method require no explicit close. Injected SDK clients
+remain the caller's responsibility. Do not reuse a closed client.

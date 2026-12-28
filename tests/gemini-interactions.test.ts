@@ -261,16 +261,19 @@ describe("Gemini Interactions Responses provider", () => {
     if (!(Symbol.asyncIterator in response)) {
       expect(response.output_text).toBe("Hello");
     }
-    expect(create).toHaveBeenCalledWith({
-      api_version: "v1beta",
-      extra_headers: { "x-request-id": "request-123" },
-      extra_query: { trace: "enabled" },
-      generation_config: { max_output_tokens: 32 },
-      input: "Hello",
-      model: "gemini-3.8-flash",
-      system_instruction: "Be concise.",
-      timeout: 1.5,
-    });
+    expect(create).toHaveBeenCalledWith(
+      {
+        api_version: "v1beta",
+        extra_headers: { "x-request-id": "request-123" },
+        extra_query: { trace: "enabled" },
+        generation_config: { max_output_tokens: 32 },
+        input: "Hello",
+        model: "gemini-3.8-flash",
+        system_instruction: "Be concise.",
+        timeout: 1.5,
+      },
+      { fetchOptions: { redirect: "error" } },
+    );
   });
 
   it("follows the client's configured Interactions API version", async () => {
