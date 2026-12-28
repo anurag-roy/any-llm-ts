@@ -207,6 +207,9 @@ export class HuggingFaceProvider extends OpenAIProvider {
     }
     const request = this.completionRequest(params);
     delete request.parallel_tool_calls;
+    if (request.reasoning_effort === "none") {
+      delete request.reasoning_effort;
+    }
     if ("max_completion_tokens" in request) {
       Object.assign(request, { max_tokens: request.max_completion_tokens });
       delete request.max_completion_tokens;

@@ -259,6 +259,34 @@ describe("Azure AI inference provider", () => {
     ]);
   });
 
+  it("keeps separate tool indexes when Azure omits wire indexes", async () => {
+    const complete = vi.fn().mockResolvedValue(
+      events(
+        ...[
+          { id: "first", function: { arguments: "{", name: "lookup" } },
+          { function: { arguments: "}" } },
+          { id: "second", function: { arguments: "{", name: "lookup" } },
+          { function: { arguments: "}" } },
+          { id: "first", function: { arguments: " " } },
+          { index: 4, id: "explicit", function: { arguments: "{}" } },
+        ].map((call) => ({
+          choices: [{ index: 0, delta: { tool_calls: [call] } }],
+          id: "stream",
+        })),
+      ),
+    );
+    const provider = new AzureProvider({}, fakeAzure(complete));
+    const stream = await provider.completion({
+      messages: [{ content: "Hi", role: "user" }],
+      model: "model",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in stream)) throw new Error("Expected stream");
+    const indexes = [];
+    for await (const chunk of stream) indexes.push(chunk.choices[0]?.delta.toolCalls?.[0]?.index);
+    expect(indexes).toEqual([0, 0, 1, 1, 0, 4]);
+  });
+
   it("keeps finish_reason on a streamed chunk whose delta is empty", async () => {
     const complete = vi.fn().mockResolvedValue(
       events({

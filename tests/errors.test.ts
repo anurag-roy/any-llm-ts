@@ -141,6 +141,28 @@ describe("provider error normalization", () => {
     },
   );
 
+  it.each([
+    ["20s", "20"],
+    ["0.125s", "0.125"],
+    ["0s", "0"],
+    ["-1s", undefined],
+    ["soon", undefined],
+  ])("maps Gemini's JSON RetryInfo for %s", (delay, expected) => {
+    const message = JSON.stringify({
+      error: {
+        details: [{ "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: delay }],
+      },
+    });
+    const err = normalizeProviderError({ message, status: 429 }, "gemini");
+    expect(err).toBeInstanceOf(RateLimitError);
+    if (err instanceof RateLimitError) expect(err.retryAfter).toBe(expected);
+    const withHeader = normalizeProviderError(
+      { message, status: 429, headers: { "retry-after": "42" } },
+      "gemini",
+    );
+    if (withHeader instanceof RateLimitError) expect(withHeader.retryAfter).toBe("42");
+  });
+
   it("recognizes context and content-filter errors without a status", () => {
     expect(
       normalizeProviderError(new Error("Maximum context token length exceeded"), "test"),

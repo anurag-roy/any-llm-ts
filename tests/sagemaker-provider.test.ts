@@ -50,7 +50,8 @@ describe("SageMaker provider", () => {
 
     await expect(
       provider.completion({
-        maxTokens: 64,
+        maxCompletionTokens: 64,
+        maxTokens: 32,
         messages: [
           { content: "Be concise", role: "system" },
           { content: "Hello", role: "user" },
@@ -89,9 +90,11 @@ describe("SageMaker provider", () => {
     expect(JSON.parse(new TextDecoder().decode(command.input.Body))).toEqual({
       custom: true,
       max_tokens: 64,
-      messages: [{ content: "Hello", role: "user" }],
+      messages: [
+        { content: "Be concise", role: "system" },
+        { content: "Hello", role: "user" },
+      ],
       stop: ["done"],
-      system: "Be concise",
       temperature: 0,
       tool_choice: "auto",
       tools: [{ function: { name: "weather" }, type: "function" }],
@@ -153,6 +156,79 @@ describe("SageMaker provider", () => {
         { delta: { content: null }, finishReason: "stop" },
       ]);
     }
+  });
+
+  it("preserves tool call deltas, provider identity and explicit terminal reasons", async () => {
+    async function* body() {
+      yield {
+        PayloadPart: {
+          Bytes: jsonBody({
+            id: "completion",
+            created: 123,
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    { index: 2, id: "call", function: { name: "lookup", arguments: "{" } },
+                  ],
+                },
+              },
+            ],
+          }),
+        },
+      };
+      yield {
+        PayloadPart: {
+          Bytes: jsonBody({
+            id: "completion",
+            created: 123,
+            is_finished: true,
+            choices: [
+              {
+                delta: { tool_calls: [{ index: 2, function: { arguments: "}" } }] },
+                finish_reason: "tool_calls",
+              },
+            ],
+          }),
+        },
+      };
+    }
+    const provider = new SageMakerProvider(
+      {},
+      fakeClient(vi.fn().mockResolvedValue({ Body: body() })),
+    );
+    const result = await provider.completion({
+      messages: [{ content: "hello", role: "user" }],
+      model: "model",
+      stream: true,
+    });
+    if (!(Symbol.asyncIterator in result)) throw new Error("Expected stream");
+    const chunks = [];
+    for await (const chunk of result) chunks.push(chunk);
+    expect(chunks).toMatchObject([
+      {
+        id: "completion",
+        created: 123,
+        choices: [
+          {
+            delta: {
+              toolCalls: [{ index: 2, id: "call", function: { name: "lookup", arguments: "{" } }],
+            },
+            finishReason: null,
+          },
+        ],
+      },
+      {
+        id: "completion",
+        created: 123,
+        choices: [
+          {
+            delta: { toolCalls: [{ index: 2, function: { arguments: "}" } }] },
+            finishReason: "tool_calls",
+          },
+        ],
+      },
+    ]);
   });
 
   it("invokes embeddings once per input and normalizes response variants", async () => {

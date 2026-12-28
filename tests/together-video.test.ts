@@ -181,13 +181,14 @@ describe("Together video conversion", () => {
       output_quality: 30,
       prompt: "penguins",
       ratio: "16:9",
-      resolution: "480p",
+      resolution: "480P",
     });
   });
 
   it.each([
     { expected: { resolution: "2160p" }, options: { resolution: "4k" }, resolution: "4k" },
     { expected: { resolution: "720p" }, options: { resolution: "720P" }, resolution: "720p" },
+    { expected: { resolution: "720P" }, options: { resolution: "720p" }, resolution: "720P" },
     {
       expected: { resolution: "720p" },
       options: { extra_body: { resolution: "0720p" } },

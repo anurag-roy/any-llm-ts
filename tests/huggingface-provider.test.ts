@@ -121,6 +121,31 @@ describe("Hugging Face provider", () => {
     expect(chatCompletion.mock.calls[0]?.[0]).not.toHaveProperty("parallel_tool_calls");
   });
 
+  it.each(["high", "auto", "none"] as const)(
+    "forwards only explicit reasoning effort (%s) through JS SDK arguments",
+    async (reasoningEffort) => {
+      const chatCompletion = vi
+        .fn()
+        .mockResolvedValue({ choices: [], id: "chat", model: "org/model", created: 1 });
+      const provider = new HuggingFaceProvider(
+        { apiKey: "hf_test" },
+        fakeClients({ chatCompletion }),
+      );
+      await provider.completion({
+        messages: [{ content: "hello", role: "user" }],
+        model: "org/model",
+        reasoningEffort,
+        providerOptions: { custom: true },
+      });
+      expect(chatCompletion.mock.calls[0]?.[0]).toHaveProperty("custom", true);
+      if (reasoningEffort === "high") {
+        expect(chatCompletion.mock.calls[0]?.[0]).toHaveProperty("reasoning_effort", "high");
+      } else {
+        expect(chatCompletion.mock.calls[0]?.[0]).not.toHaveProperty("reasoning_effort");
+      }
+    },
+  );
+
   it("normalizes official inference streaming chunks", async () => {
     async function* chunks() {
       yield {

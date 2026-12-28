@@ -224,7 +224,7 @@ describe("Gemini context cache", () => {
     const usage: CompletionUsage = {
       completionTokens: 5,
       promptTokens: PROMPT_TOKENS,
-      promptTokensDetails: { cachedTokens: CACHED_TOKENS },
+      promptTokensDetails: { cachedAudioTokens: CACHED_TOKENS, cachedTokens: CACHED_TOKENS },
       totalTokens: PROMPT_TOKENS + 5,
     };
     reportCacheWrite(
@@ -239,6 +239,7 @@ describe("Gemini context cache", () => {
     expect(usage.promptTokensDetails).toMatchObject({
       cacheCreationTokenDetails: { ephemeral1hInputTokens: 150, ephemeral5mInputTokens: 0 },
       cacheWriteTokens: 150,
+      cachedAudioTokens: CACHED_TOKENS - 150,
       cachedTokens: CACHED_TOKENS - 150,
     });
   });

@@ -66,6 +66,22 @@ Python batch flags are intentionally disabled for Azure and Vertex Anthropic bec
 clients do not expose message batches. Voyage's inherited Messages flag is also disabled because
 that SDK provides embeddings only.
 
+### Upstream catch-up in progress
+
+The source manifest above still records the last fully resolved baseline. The separate
+[`parity/upstream-sync.json`](../parity/upstream-sync.json) records the current first-parent
+upstream inventory, including ported, already-covered, not-applicable and pending commits.
+It is not a claim of completed parity. Pending entries should be assessed against the
+TypeScript architecture, ported when relevant, and tested before advancing the source manifest.
+Prioritize credential/redirect safety and stream correctness; then review new providers,
+request conversions, usage accounting, Messages bridges and docs.
+
+This batch preserves SageMaker system messages in the chat message list, supports its
+streamed tool-call fragments, maps the Google Gen AI retry hint from its JavaScript JSON error,
+keeps Gemini cached-audio usage, preserves Azure streamed tool indexes, and corrects
+Hugging Face reasoning controls and Together video resolution casing. No live provider
+tests are claimed; the package's tests use mock clients.
+
 ## Adding the next native adapter
 
 1. Extend `BaseProvider` and implement `completion`.

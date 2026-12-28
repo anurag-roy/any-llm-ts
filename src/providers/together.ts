@@ -413,7 +413,7 @@ function matchResolutionSpelling(options: JsonObject, sent: string): void {
   else if (tier.endsWith("p") && isAsciiDecimal(tier.slice(0, -1))) {
     tier = `${String(Number(tier.slice(0, -1)))}p`;
   }
-  if (tier === sent) options.resolution = sent;
+  if (tier === sent.toLowerCase()) options.resolution = sent;
 }
 
 export function convertTogetherVideoParams(
@@ -435,7 +435,8 @@ export function convertTogetherVideoParams(
       fields.height = ["size", height];
     }
     if (params.resolution !== undefined) {
-      fields.resolution = ["resolution", `${String(geometry.shortSide)}p`];
+      const suffix = params.resolution.endsWith("P") ? "P" : "p";
+      fields.resolution = ["resolution", `${String(geometry.shortSide)}${suffix}`];
     }
     if (params.aspectRatio !== undefined) {
       fields.ratio = ["aspect_ratio", params.aspectRatio];

@@ -334,7 +334,37 @@ function normalizeCompletion(value: JsonValue | undefined): ChatCompletion {
   };
 }
 
-function normalizeChunk(value: JsonValue | undefined): ChatCompletionChunk {
+// The Azure AI Inference wire format may omit the tool-call index. Track it per
+// choice for the lifetime of one stream; argument-only deltas continue the last call.
+class ToolCallIndexer {
+  private readonly choices = new Map<
+    number,
+    { ids: Map<string, number>; last: number; next: number }
+  >();
+
+  indexFor(choice: number, call: JsonObject): number {
+    let state = this.choices.get(choice);
+    if (state === undefined) {
+      state = { ids: new Map(), last: 0, next: 0 };
+      this.choices.set(choice, state);
+    }
+    const id = isString(call.id) && call.id.length > 0 ? call.id : undefined;
+    const index = isNumber(call.index)
+      ? call.index
+      : id === undefined
+        ? state.last
+        : (state.ids.get(id) ?? state.next);
+    if (id !== undefined) state.ids.set(id, index);
+    state.last = index;
+    state.next = Math.max(state.next, index + 1);
+    return index;
+  }
+}
+
+function normalizeChunk(
+  value: JsonValue | undefined,
+  indexer: ToolCallIndexer,
+): ChatCompletionChunk {
   const response = parseJsonObject(value);
   const rawChoices = Array.isArray(response.choices) ? response.choices : [];
   const normalizedUsage = usage(response.usage);
@@ -343,7 +373,8 @@ function normalizeChunk(value: JsonValue | undefined): ChatCompletionChunk {
       const choice = parseJsonObject(entry);
       const delta = parseJsonObject(choice.delta ?? {});
       const rawToolCalls = Array.isArray(delta.tool_calls) ? delta.tool_calls : [];
-      const toolCalls: ToolCallDelta[] = rawToolCalls.map((raw, toolIndex) => {
+      const index = isNumber(choice.index) ? choice.index : choiceIndex;
+      const toolCalls: ToolCallDelta[] = rawToolCalls.map((raw) => {
         const call = parseJsonObject(raw);
         const fn = parseJsonObject(call.function ?? {});
         const functionDelta: ToolCallDelta["function"] = {};
@@ -351,7 +382,7 @@ function normalizeChunk(value: JsonValue | undefined): ChatCompletionChunk {
         if (isString(fn.name)) functionDelta.name = fn.name;
         const toolCall: ToolCallDelta = {
           function: functionDelta,
-          index: isNumber(call.index) ? call.index : toolIndex,
+          index: indexer.indexFor(index, call),
         };
         if (isString(call.id)) toolCall.id = call.id;
         if (call.type === "function") toolCall.type = "function";
@@ -423,7 +454,10 @@ export class AzureProvider extends BaseProvider {
     return this.execute(async () => {
       const response = await this.client.completion(request);
       if (isAsyncIterable(response)) {
-        return this.protectStream(mapAsyncIterable(response, normalizeChunk));
+        const indexer = new ToolCallIndexer();
+        return this.protectStream(
+          mapAsyncIterable(response, (chunk) => normalizeChunk(chunk, indexer)),
+        );
       }
       if (params.stream === true) {
         throw new TypeError("Azure returned a non-streaming response.");

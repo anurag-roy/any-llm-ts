@@ -1233,14 +1233,18 @@ function normalizeUsage(response: GenerateContentResponse): CompletionUsage | un
     value.toolUsePromptTokensDetails,
   );
   const promptAudio = inputAudioTokens.get(MediaModality.AUDIO) ?? inputAudioTokens.get("AUDIO");
+  const cachedAudio = tokensByModality(value.cacheTokensDetails).get(MediaModality.AUDIO);
   const promptTokensDetails =
-    value.cachedContentTokenCount === undefined && promptAudio === undefined
+    value.cachedContentTokenCount === undefined &&
+    promptAudio === undefined &&
+    cachedAudio === undefined
       ? undefined
       : {
           ...includeWhen(value.cachedContentTokenCount !== undefined, {
             cachedTokens: value.cachedContentTokenCount,
           }),
           ...includeWhen(promptAudio !== undefined, { audioTokens: promptAudio }),
+          ...includeWhen(cachedAudio !== undefined, { cachedAudioTokens: cachedAudio }),
         };
   const webSearchRequests = webSearchQueryCount(response);
   return {

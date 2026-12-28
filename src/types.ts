@@ -210,6 +210,8 @@ export interface PromptTokensDetails {
   audioTokens?: number;
   cacheCreationTokenDetails?: CacheCreationTokenDetails;
   cacheWriteTokens?: number;
+  /** Audio tokens included in the cached prompt-token count. */
+  cachedAudioTokens?: number;
   cachedTokens?: number;
   [key: string]: JsonValue | undefined;
 }

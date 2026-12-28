@@ -6,6 +6,7 @@ import {
   FunctionCallingConfigMode,
   type GenerateContentResponse,
   GoogleGenAI,
+  MediaModality,
 } from "@google/genai";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -172,6 +173,7 @@ describe("Gemini provider", () => {
       responseId: "gemini-response-1",
       usageMetadata: {
         cachedContentTokenCount: 4,
+        cacheTokensDetails: [{ modality: MediaModality.AUDIO, tokenCount: 2 }],
         candidatesTokenCount: 7,
         promptTokenCount: 11,
         thoughtsTokenCount: 3,
@@ -425,7 +427,7 @@ describe("Gemini provider", () => {
         completionTokens: 10,
         completionTokensDetails: { reasoningTokens: 3 },
         promptTokens: 11,
-        promptTokensDetails: { cachedTokens: 4 },
+        promptTokensDetails: { cachedAudioTokens: 2, cachedTokens: 4 },
         totalTokens: 18,
       },
     });

@@ -14,7 +14,6 @@ import { UnsupportedParameterError } from "../errors.js";
 import type {
   ChatCompletion,
   ChatCompletionChunk,
-  ChatMessage,
   CompletionParams,
   CompletionUsage,
   EmbeddingParams,
@@ -24,6 +23,7 @@ import type {
   ProviderMetadata,
   ProviderOptions,
   ToolCall,
+  ToolCallDelta,
 } from "../types.js";
 import {
   compactObject,
@@ -81,19 +81,11 @@ async function bodyText(body: SageMakerBody | undefined): Promise<string> {
 }
 
 function completionRequest(params: CompletionParams) {
-  let system: ChatMessage["content"] | undefined;
-  const messages: ChatMessage[] = [];
-  for (const message of params.messages) {
-    if (message.role === "system") system = message.content;
-    else messages.push(message);
-  }
-
   return compactObject({
     ...params.providerOptions,
-    max_tokens: params.maxTokens,
-    messages,
+    max_tokens: params.maxCompletionTokens ?? params.maxTokens,
+    messages: params.messages,
     stop: params.stop,
-    system,
     temperature: params.temperature,
     tool_choice: params.toolChoice,
     tools: params.tools,
@@ -218,6 +210,7 @@ function normalizeChunk(
 
   let content: string | null | undefined;
   let reason: FinishReason = null;
+  let calls: ToolCallDelta[] | undefined;
   const token = objectValue(value.token);
   if (isString(token.text)) content = token.text;
   else if (value.outputs !== undefined) {
@@ -231,19 +224,39 @@ function normalizeChunk(
     const delta = objectValue(choice.delta);
     content = textValue(delta.content);
     reason = choice.finish_reason === undefined ? null : finishReason(choice.finish_reason);
+    if (Array.isArray(delta.tool_calls)) {
+      calls = delta.tool_calls.map((entry, index) => {
+        const call = objectValue(entry);
+        const fn = objectValue(call.function);
+        const functionDelta: NonNullable<ToolCallDelta["function"]> = {};
+        const normalized: ToolCallDelta = {
+          function: functionDelta,
+          index: isNumber(call.index) ? call.index : index,
+        };
+        if (isString(fn.arguments)) functionDelta.arguments = fn.arguments;
+        if (isString(fn.name)) functionDelta.name = fn.name;
+        if (isString(call.id)) normalized.id = call.id;
+        if (call.type === "function" || call.function !== undefined) normalized.type = "function";
+        return normalized;
+      });
+    }
   }
-  if (value.is_finished === true) reason = "stop";
+  if (value.is_finished === true && reason === null) reason = "stop";
 
   return {
     choices: [
       {
-        delta: { content: content ?? null, role: "assistant" },
+        delta: {
+          content: content ?? null,
+          role: "assistant",
+          ...includeWhen(calls !== undefined, { toolCalls: calls }),
+        },
         finishReason: reason,
         index: 0,
       },
     ],
-    created: unixTimestamp(),
-    id: `chatcmpl-${unixTimestamp()}`,
+    created: isNumber(value.created) ? value.created : unixTimestamp(),
+    id: isString(value.id) ? value.id : `chatcmpl-${unixTimestamp()}`,
     model,
     object: "chat.completion.chunk",
     provider: "sagemaker",
