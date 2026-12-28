@@ -493,7 +493,7 @@ function applyDeepSeekV4ChatRequest(request: DeepSeekChatRequest, params: Comple
   if (thinkingEnabled && forcedToolChoice) {
     throw new InvalidRequestError(
       `tool_choice=${JSON.stringify(request.tool_choice)} is not supported while DeepSeek thinking is enabled; ` +
-        "DeepSeek returns HTTP 400 for required or named-function tool choices in thinking mode. " +
+        "DeepSeek does not force required or named-function tool choices in thinking mode. " +
         'Disable thinking (providerOptions: { thinking: { type: "disabled" } }) or use ' +
         "tool_choice='auto' or 'none'.",
       { provider: "deepseek" },
@@ -693,6 +693,7 @@ async function* xmlReasoningChunks(
   stream: AsyncIterable<ChatCompletionChunk>,
 ): AsyncIterable<ChatCompletionChunk> {
   const states = new Map<number, XmlStreamState>();
+  const finished = new Set<number>();
   const templates = new Map<
     number,
     {
@@ -703,6 +704,8 @@ async function* xmlReasoningChunks(
   >();
   for await (const chunk of iterateClosing(stream)) {
     const choices = chunk.choices.flatMap((choice) => {
+      if (finished.has(choice.index)) return [choice];
+      if (choice.finishReason !== null) finished.add(choice.index);
       const value = choice.delta.content;
       const state = states.get(choice.index) ?? { buffer: "", mode: "content" };
       states.set(choice.index, state);
@@ -735,11 +738,14 @@ async function* xmlReasoningChunks(
         },
       };
       const emitted =
-        converted.content.length > 0 || converted.reasoning.length > 0 || state.buffer.length === 0;
+        converted.content.length > 0 ||
+        converted.reasoning.length > 0 ||
+        state.buffer.length === 0 ||
+        Object.keys(choice.delta).some((key) => key !== "content");
       templates.set(choice.index, { choice: normalized, chunk, emitted });
       return emitted || choice.finishReason !== null ? [normalized] : [];
     });
-    if (choices.length > 0 || chunk.choices.length === 0) {
+    if (choices.length > 0 || chunk.choices.length === 0 || chunk.usage !== undefined) {
       yield { ...chunk, choices };
     }
   }
@@ -1072,8 +1078,9 @@ export class OpenAIProvider extends BaseProvider {
                 requestOptions,
               );
         if (!isAsyncIterable(stream)) {
-          throw new TypeError(
+          throw new ProviderError(
             `${this.metadata.name} returned a non-streaming completion response.`,
+            { provider: this.metadata.name },
           );
         }
         const chunks = requireFinishedChoices(
@@ -1102,6 +1109,11 @@ export class OpenAIProvider extends BaseProvider {
               { ...request, stream: false } as never,
               requestOptions,
             );
+      if (!isObject(response) || !Array.isArray(parseJsonObject(response).choices)) {
+        throw new ProviderError("Provider returned an invalid chat completion response.", {
+          provider: this.metadata.name,
+        });
+      }
       return this.normalizeCompletion(response);
     });
   }

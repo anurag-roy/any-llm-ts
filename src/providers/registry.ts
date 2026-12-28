@@ -1077,6 +1077,11 @@ export function createProvider(name: string, options: ProviderOptions = {}): Bas
   const key = normalizeName(name);
   const registration = registrations.get(key);
   if (registration === undefined) throw new UnsupportedProviderError(name, getSupportedProviders());
+  if (key === "inception")
+    process.emitWarning(
+      "Inception stops serving the Mercury API after December 28, 2026 (https://docs.inceptionlabs.ai/support/wind-down).",
+      { type: "FutureWarning" },
+    );
   return registration.create(options);
 }
 

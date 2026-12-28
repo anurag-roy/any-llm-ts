@@ -1701,3 +1701,19 @@ it.each(["sambanova", "together", "lmstudio"])(
     expect(plain.data[0]?.embedding).toEqual([1, 2]);
   },
 );
+
+it("reports successful non-JSON bodies as provider errors", async () => {
+  const provider = new OpenAIProvider(config, {
+    apiKey: "test",
+    clientOptions: {
+      fetch: vi
+        .fn()
+        .mockResolvedValue(
+          new Response("<html>proxy error</html>", { headers: { "content-type": "text/html" } }),
+        ),
+    },
+  });
+  await expect(
+    provider.completion({ model: "model", messages: [{ role: "user", content: "hi" }] }),
+  ).rejects.toBeInstanceOf(ProviderError);
+});

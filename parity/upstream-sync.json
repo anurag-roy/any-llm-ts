@@ -104,9 +104,9 @@
     {
       "sha": "d9f36483cbb86915ff371b49bba508899ca5052b",
       "subject": "fix(inception): warn that the Mercury API is winding down (#1652)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Registry provider creation warns about Mercury API wind-down on December 28; no warning during metadata enumeration."
     },
     {
       "sha": "8ffffdf5e459ba2556754984fb2c236e57779675",
@@ -216,9 +216,9 @@
     {
       "sha": "686c72856fb9a1e49fc32405e50833c870490985",
       "subject": "fix: integration test drift across providers (#1707)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "DeepSeek forced tool choice guard remains, corrects rationale (accepted but not enforced). Other changes are upstream Python integration test fixture drift."
     },
     {
       "sha": "99eb893fe33d8f94739411063059130198a02afa",
@@ -279,9 +279,9 @@
     {
       "sha": "6a3e829afd61c80328235e4cfcb2bf5db84ccf85",
       "subject": "fix(mistral): keep streamed tool argument fragments that carry no id or name (#1716)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "OpenAI-wire Mistral adapter retains argument-only fragments by index and omits empty IDs/names. Mock stream regression covers complete assembly metadata."
     },
     {
       "sha": "5263dcd59e4572db94f78821c1cd309813137148",
@@ -398,16 +398,16 @@
     {
       "sha": "1c5b500286010ef3fd22f114cb38f5f2d2b69b80",
       "subject": "fix(huggingface): stop splitting one streamed tool call into several (#1729)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Hugging Face uses OpenAI-wire delta normalization without synthesized fragment IDs; mock two-part call verifies continuation contains only index and arguments."
     },
     {
       "sha": "cdd0ebec5ab6ae7989292f91e323a23f8dc5ad67",
       "subject": "fix(sagemaker): request streaming and parse the streamed lines (#1693)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "SageMaker sends stream and stream_options, incrementally decodes UTF-8, accepts JSON/SSE records including split/multiple payloads, bounds record size and ignores non-object/malformed records."
     },
     {
       "sha": "cada5d3fba9594be5e25d997c3be4a56bd850f15",
@@ -440,9 +440,9 @@
     {
       "sha": "2c540ab44156f39da821ef2ad8225699a2986022",
       "subject": "docs: use claude-sonnet-4-6 in the Anthropic examples (#1688)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "README and hosted quickstart examples use claude-sonnet-4-6."
     },
     {
       "sha": "bd01fa79b577e911cc5fcab365f8973d3826fb84",
@@ -461,9 +461,9 @@
     {
       "sha": "4c4b8dbadb4f7061b2483fc579528b114b192a81",
       "subject": "fix(ollama): preserve explicitly reported zero counts in streaming usage (#1685)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Ollama uses its OpenAI compatibility endpoint, whose normalizeUsage checks numeric presence rather than truthiness; explicit zero counts are valid. Native Ollama field names are not used."
     },
     {
       "sha": "945d2be372cd1a59d8ab0f94c7991e32181d1437",
@@ -524,9 +524,9 @@
     {
       "sha": "72ae781aa39701812468543579cb7acaac6ff93a",
       "subject": "fix(cohere): require message-end for completion streams (#1681)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Cohere chat uses compatibility/v1 rather than native message-end events. Shared requireFinishedChoices guard rejects unfinished OpenAI-style streams; native event requirement is inapplicable."
     },
     {
       "sha": "d8ea01d341ceac82c0f573f51ace491cd36eb4c8",
@@ -671,16 +671,16 @@
     {
       "sha": "d260b3bda8b222bb1449416d0fe4bba25515b0ff",
       "subject": "fix(sagemaker): keep the usage-only stream chunk without choices (#1780)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "SageMaker usage-only choices=[] remains empty and preserves usage, including prompt/completion/total counts; regression verifies multi-record SSE."
     },
     {
       "sha": "39ad1918be49c7a2786708fc485ddb13634951e5",
       "subject": "fix(mistral): carry the provider-reported service tier on completions (#1779)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Mistral normalized completion and stream usage service_tier propagated only when string, including usage-only frames."
     },
     {
       "sha": "f6807570946aa9bf40d4599de502e9c766f12be5",
@@ -727,9 +727,9 @@
     {
       "sha": "0c8fe6654dab39c536d9187000515746a28f9510",
       "subject": "fix(mistral): send seed as random_seed (#1775)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Direct Mistral and Vertex Mistral requests send random_seed rather than seed; preserve zero."
     },
     {
       "sha": "7c2476ec15ffcc97ed91071e6bb13a92b31d58e3",
@@ -776,23 +776,23 @@
     {
       "sha": "c6d14560ca63db3709f8e682a7100f72afbd8fae",
       "subject": "fix(openai): report a non-JSON 200 body as a provider error (#1804)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "OpenAI adapter checks non-stream completion object/choices and streaming response shape, reports ProviderError rather than generic parse/type errors; real SDK mock text/html 200 tested."
     },
     {
       "sha": "3fd84967541c0075c1d1c594ccf7b79fc19cd2eb",
       "subject": "fix(github): list models on the provider's own HTTP client (#1799)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "GitHub catalog already uses configured clientOptions.fetch transport; regression explicitly verifies catalog call through supplied transport."
     },
     {
       "sha": "c2bc1db7b6683bde7833a10290212ac104b06034",
       "subject": "fix(mistral): retry without temperature when reasoning controls sampling (#1824)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Retry Mistral chat only on pre-delivery HTTP 400 reasoning-controlled-temperature error with explicit nondefault temperature; no retry after stream begins or aborted signal."
     },
     {
       "sha": "de418c458f0e2b51759c787a343b63f486955e67",
@@ -853,9 +853,9 @@
     {
       "sha": "6331cd3155aae1522d113d5740f211b5743bfcc0",
       "subject": "fix(openrouter): stop forwarding reasoning as a create() kwarg (#1832)",
-      "status": "pending",
+      "status": "already-covered",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "JS OpenAI SDK accepts raw reasoning field serialized in body (unlike Python create kwargs); existing directive tests check request body and absence of reasoning_effort."
     },
     {
       "sha": "cfb8772d7e13338f9538200c19c1615a19d4a568",
@@ -874,16 +874,16 @@
     {
       "sha": "1faa0f6e186718efe9cb2ef5e59854724626aacf",
       "subject": "fix(reasoning): keep trailing chunks in order after a finished choice (#1836)",
-      "status": "pending",
+      "status": "ported",
       "priority": "stream-correctness",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Choice-local XML state bypasses parser for finished choices; preserves trailing metadata/text and usage ordering, role on buffered partial tags and interleaved sibling choices."
     },
     {
       "sha": "fe9a2201166720adac3e82a6833ae921c85828aa",
       "subject": "fix(mistral): preserve supported reasoning effort for Large 4 (#1861)",
-      "status": "pending",
+      "status": "ported",
       "priority": "normal",
-      "note": "Inventory only; inspect upstream patch and TS behavior before disposition."
+      "note": "Large 4 supports intermediate effort, maps none/minimal to low, max/xhigh to high; other Mistral models map explicit reasoning to high while none/auto omit field."
     },
     {
       "sha": "1f3be1b0012276e3c1ac69498066b7fa59f40a66",

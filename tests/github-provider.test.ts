@@ -69,3 +69,12 @@ describe("GitHub Models provider", () => {
     });
   });
 });
+
+it("uses the configured client transport on the catalog", async () => {
+  const fetch = vi
+    .fn()
+    .mockResolvedValue(new Response(JSON.stringify([{ id: "model", publisher: "vendor" }])));
+  const provider = new GitHubProvider({ apiKey: "test", clientOptions: { fetch } });
+  await expect(provider.listModels()).resolves.toMatchObject([{ id: "model" }]);
+  expect(fetch).toHaveBeenCalledWith("https://models.github.ai/catalog/models", expect.any(Object));
+});

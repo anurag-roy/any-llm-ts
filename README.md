@@ -44,7 +44,7 @@ The combined `provider:model` form is useful for small scripts:
 
 ```ts
 const response = await completion({
-  model: "anthropic:claude-sonnet-4-5",
+  model: "anthropic:claude-sonnet-4-6",
   messages: [{ role: "user", content: "Explain subgrid in one paragraph." }],
 });
 ```
@@ -95,7 +95,7 @@ Tools use the widely supported OpenAI function-tool shape. The Anthropic and Gem
 ```ts
 const response = await completion({
   provider: "anthropic",
-  model: "claude-sonnet-4-5",
+  model: "claude-sonnet-4-6",
   messages: [{ role: "user", content: "What is the weather in Kolkata?" }],
   tools: [
     {

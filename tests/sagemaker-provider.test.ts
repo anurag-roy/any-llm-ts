@@ -162,7 +162,6 @@ describe("SageMaker provider", () => {
       const chunks = [];
       for await (const chunk of result) chunks.push(chunk);
       expect(chunks.map((chunk) => chunk.choices[0])).toMatchObject([
-        { delta: { content: null }, finishReason: null },
         { delta: { content: "Hi" }, finishReason: null },
         { delta: { content: "!" }, finishReason: "length" },
         { delta: { content: null }, finishReason: "stop" },
@@ -350,5 +349,39 @@ it("accepts bare TEI list-of-vectors and falls back to input word count", async 
   expect(result).toMatchObject({
     data: [{ index: 0, embedding: [0.25, 0.5] }],
     usage: { promptTokens: 2, totalTokens: 2 },
+  });
+});
+
+it("parses split UTF-8 SSE records and usage-only final frames", async () => {
+  const bytes = new TextEncoder().encode(
+    'data: {"token":{"text":"🙂"}}\n\ndata: {"is_finished":true}\n' +
+      'data: {"choices":[],"usage":{"prompt_tokens":3,"completion_tokens":1,"total_tokens":4}}\n\ndata: [DONE]\n',
+  );
+  const offset = bytes.indexOf(240) + 2;
+  async function* body() {
+    yield { PayloadPart: { Bytes: bytes.slice(0, offset) } };
+    yield { PayloadPart: { Bytes: bytes.slice(offset) } };
+  }
+  const send = vi.fn().mockResolvedValue({ Body: body() });
+  const provider = new SageMakerProvider({}, fakeClient(send));
+  const stream = await provider.completion({
+    model: "endpoint",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+    streamOptions: { include_usage: true },
+  });
+  expect(JSON.parse(new TextDecoder().decode(send.mock.calls[0]?.[0].input.Body))).toMatchObject({
+    stream: true,
+    stream_options: { include_usage: true },
+  });
+  if (!(Symbol.asyncIterator in stream)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of stream) chunks.push(chunk);
+  expect(chunks).toHaveLength(3);
+  expect(chunks[0]?.choices[0]?.delta.content).toBe("🙂");
+  expect(chunks[1]?.choices[0]?.finishReason).toBe("stop");
+  expect(chunks[2]).toMatchObject({
+    choices: [],
+    usage: { promptTokens: 3, completionTokens: 1, totalTokens: 4 },
   });
 });

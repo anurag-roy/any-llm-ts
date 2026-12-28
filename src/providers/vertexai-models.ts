@@ -79,7 +79,7 @@ export function vertexMistralRequest(params: CompletionParams) {
     model: params.model.split("@", 1)[0],
     n: params.n,
     response_format: params.responseFormat,
-    seed: params.seed,
+    random_seed: params.seed,
     stop: params.stop,
     stream: params.stream === true,
     temperature: params.temperature,

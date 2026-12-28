@@ -1378,3 +1378,91 @@ it("extracts truncated XML reasoning only on a complete message and preserves mi
     choices: [{ message: { content: "<think>keep</thinking> answer" } }],
   });
 });
+
+it("keeps XML trailing text in order after a finished choice", async () => {
+  async function* stream() {
+    yield {
+      choices: [{ delta: { content: "<think>reason" }, index: 0, finish_reason: null }],
+      id: "first",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [{ delta: { content: "</think>answer" }, index: 0, finish_reason: "stop" }],
+      id: "terminal",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [{ delta: { content: "<thi" }, index: 0, finish_reason: null }],
+      id: "trailing",
+      created: 1,
+      model: "m",
+    };
+    yield {
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+      id: "usage",
+      created: 1,
+      model: "m",
+    };
+  }
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } } }),
+  );
+  const result = await provider.completion({
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of result) chunks.push(chunk);
+  expect(chunks.map((chunk) => chunk.id)).toEqual(["first", "terminal", "trailing", "usage"]);
+  expect(chunks[2]?.choices[0]?.delta.content).toBe("<thi");
+});
+
+it("keeps assistant role and interleaved choice text across a buffered XML tag", async () => {
+  async function* stream() {
+    yield {
+      id: "first",
+      created: 1,
+      model: "m",
+      choices: [
+        {
+          index: 0,
+          delta: { role: "assistant", content: "<think></think><" },
+          finish_reason: null,
+        },
+        { index: 1, delta: { content: "X" }, finish_reason: null },
+      ],
+    };
+    yield {
+      id: "second",
+      created: 1,
+      model: "m",
+      choices: [
+        { index: 0, delta: { content: "b>" }, finish_reason: "stop" },
+        { index: 1, delta: {}, finish_reason: "stop" },
+      ],
+    };
+  }
+  const provider = new OpenAIProvider(
+    config("xml", { xmlReasoning: true }),
+    {},
+    fakeClient({ chat: { completions: { create: vi.fn().mockResolvedValue(stream()) } } }),
+  );
+  const result = await provider.completion({
+    model: "m",
+    messages: [{ role: "user", content: "hi" }],
+    stream: true,
+  });
+  if (!(Symbol.asyncIterator in result)) throw new Error("expected stream");
+  const chunks = [];
+  for await (const chunk of result) chunks.push(chunk);
+  expect(chunks[0]?.choices[0]?.delta.role).toBe("assistant");
+  expect(chunks[0]?.choices[1]?.delta.content).toBe("X");
+  expect(chunks[1]?.choices[0]?.delta.content).toBe("<b>");
+});

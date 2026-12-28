@@ -88,6 +88,7 @@ function completionRequest(params: CompletionParams) {
     max_tokens: params.maxCompletionTokens ?? params.maxTokens,
     messages: params.messages,
     stop: params.stop,
+    ...includeWhen(params.stream === true, { stream: true, stream_options: params.streamOptions }),
     temperature: params.temperature,
     tool_choice: params.toolChoice,
     tools: params.tools,
@@ -200,19 +201,7 @@ function normalizeCompletion(value: JsonValue | undefined, model: string): ChatC
   };
 }
 
-function normalizeChunk(
-  event: SageMakerPayloadPart,
-  model: string,
-): ChatCompletionChunk | undefined {
-  const bytes = event.PayloadPart?.Bytes;
-  if (bytes === undefined) return undefined;
-  let value: JsonObject;
-  try {
-    value = objectValue(JSON.parse(new TextDecoder().decode(bytes)));
-  } catch {
-    return undefined;
-  }
-
+function normalizeChunk(value: JsonObject, model: string): ChatCompletionChunk {
   let content: string | null | undefined;
   let reason: FinishReason = null;
   let calls: ToolCallDelta[] | undefined;
@@ -249,23 +238,27 @@ function normalizeChunk(
   if (value.is_finished === true && reason === null) reason = "stop";
 
   return {
-    choices: [
-      {
-        delta: {
-          content: content ?? null,
-          role: "assistant",
-          ...includeWhen(calls !== undefined, { toolCalls: calls }),
-        },
-        finishReason: reason,
-        index: 0,
-      },
-    ],
+    choices:
+      Array.isArray(value.choices) && value.choices.length === 0
+        ? []
+        : [
+            {
+              delta: {
+                content: content ?? null,
+                role: "assistant",
+                ...includeWhen(calls !== undefined, { toolCalls: calls }),
+              },
+              finishReason: reason,
+              index: 0,
+            },
+          ],
     created: isNumber(value.created) ? value.created : unixTimestamp(),
     id: isString(value.id) ? value.id : `chatcmpl-${unixTimestamp()}`,
     model,
     object: "chat.completion.chunk",
     provider: "sagemaker",
-    raw: event,
+    raw: value,
+    ...includeWhen(usage(value.usage) !== undefined, { usage: usage(value.usage) }),
   };
 }
 
@@ -273,10 +266,58 @@ async function* normalizeStream(
   body: AsyncIterable<SageMakerPayloadPart>,
   model: string,
 ): AsyncIterable<ChatCompletionChunk> {
-  for await (const event of iterateClosing(body)) {
-    const chunk = normalizeChunk(event, model);
-    if (chunk !== undefined) yield chunk;
+  const decoder = new TextDecoder();
+  const maxBytes = 1024 * 1024;
+  let pending = "";
+  function* consume(): Iterable<JsonObject> {
+    for (;;) {
+      pending = pending.trimStart();
+      if (pending.length === 0 || "data:".startsWith(pending)) return;
+      if (pending.startsWith("data:")) pending = pending.slice(5).trimStart();
+      if (pending.length === 0) return;
+      if (!pending.startsWith("{")) {
+        const newline = pending.indexOf("\n");
+        pending = newline < 0 ? "" : pending.slice(newline + 1);
+        continue;
+      }
+      let depth = 0,
+        quoted = false,
+        escaped = false,
+        end = -1;
+      for (let index = 0; index < pending.length; index++) {
+        const char = pending[index];
+        if (quoted) {
+          if (escaped) escaped = false;
+          else if (char === "\\") escaped = true;
+          else if (char === '"') quoted = false;
+        } else if (char === '"') quoted = true;
+        else if (char === "{") depth++;
+        else if (char === "}" && --depth === 0) {
+          end = index + 1;
+          break;
+        }
+      }
+      const record = end < 0 ? pending : pending.slice(0, end);
+      if (Buffer.byteLength(record) > maxBytes)
+        throw new TypeError("SageMaker stream message exceeds 1048576 bytes");
+      if (end < 0) return;
+      pending = pending.slice(end);
+      try {
+        const value: unknown = JSON.parse(record);
+        if (isObject(value) && !Array.isArray(value)) yield parseJsonObject(value);
+      } catch {
+        // Ignore malformed standalone records from custom inference containers.
+      }
+    }
   }
+  for await (const event of iterateClosing(body)) {
+    const bytes = event.PayloadPart?.Bytes;
+    if (bytes === undefined) continue;
+    pending += decoder.decode(bytes, { stream: true });
+    for (const value of consume()) yield normalizeChunk(value, model);
+  }
+  pending += decoder.decode();
+  for (const value of consume()) yield normalizeChunk(value, model);
 }
 
 /** Experimental adapter for arbitrary AWS SageMaker inference endpoints. */
