@@ -231,7 +231,7 @@ function loadSecureClient(options: TinfoilSecureClientOptions): TinfoilSecureCli
       } catch (error) {
         loading = undefined;
         throw new ProviderError(
-          "tinfoil requires the tinfoil package and Node.js 22.23.4 or newer.",
+          "tinfoil requires the tinfoil package and Node.js ^22.23.4, ^24.22.1, or >=26.12.1.",
           { cause: error, provider: "tinfoil" },
         );
       }

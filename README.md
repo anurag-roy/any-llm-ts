@@ -22,7 +22,7 @@ The package uses official provider SDKs where native translation is required. Op
 npm install any-llm-ts
 ```
 
-Node.js 20 or newer is required.
+Supported Node.js versions: 22.23.4 or later within 22.x, 24.22.1 or later within 24.x, or 26.12.1 and newer. Node.js 20 is no longer supported.
 
 ## Quick start
 
@@ -254,8 +254,7 @@ registerProvider("company", (options) => new CompanyProvider(options), {
 
 See [PORTING.md](./docs/PORTING.md) for the architectural analysis, what was deliberately preserved, and where TypeScript-specific choices differ from the Python project.
 
-The published docs are at [any-llm-ts.anuragroy.dev](https://any-llm-ts.anuragroy.dev). The Fumadocs site is maintained in [`apps/docs`](./apps/docs). Run `npm run docs:dev` on Node.js 22
-or newer to preview it locally.
+The published docs are at [any-llm-ts.anuragroy.dev](https://any-llm-ts.anuragroy.dev). The Fumadocs site is maintained in [`apps/docs`](./apps/docs). Run `npm run docs:dev` on a supported Node.js version to preview it locally.
 
 ## Development
 

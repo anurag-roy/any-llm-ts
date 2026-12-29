@@ -2,18 +2,18 @@
 
 ## Setup
 
-Use Node.js 20 or newer.
+Use Node.js 22.23.4 or later within 22.x, 24.22.1 or later within 24.x, or 26.12.1 and newer.
 
 ```bash
 npm install
 npm run check
 ```
 
-The full check includes Oxfmt, Oxlint, strict TypeScript compilation, Vitest coverage, and package builds.
+The full check includes Oxfmt, Oxlint, strict TypeScript compilation, Vitest coverage, and package builds. To test the packed package from a clean consumer project, run `npm run package:check` after the build. This checks strict installation and ESM/CommonJS imports and types without provider calls.
 
 ## Documentation
 
-The Fumadocs site lives in `apps/docs` and requires Node.js 22 or newer.
+The Fumadocs site lives in `apps/docs`; use one of the supported Node.js versions above when developing it from the repository root.
 
 ```bash
 npm run docs:dev
