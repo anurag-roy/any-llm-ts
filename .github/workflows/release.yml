@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - run: npm ci
+      - run: npm ci --engine-strict
       - name: Create release pull request or publish
         uses: changesets/action@v1
         with:

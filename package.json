@@ -32,9 +32,14 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs"
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
     }
   },
   "publishConfig": {
@@ -52,6 +57,7 @@
     "format": "oxfmt --disable-nested-config .",
     "format:check": "oxfmt --disable-nested-config --check .",
     "lint": "oxlint .",
+    "package:check": "node tools/check-package.mjs",
     "parity:check": "vitest run tests/parity.test.ts",
     "release": "npm run check && changeset publish",
     "test": "vitest run --coverage",
@@ -90,6 +96,6 @@
     "vitest": "^4.1.10"
   },
   "engines": {
-    "node": ">=20"
+    "node": "^22.23.4 || ^24.22.1 || >=26.12.1"
   }
 }

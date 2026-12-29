@@ -3,7 +3,7 @@
 This workspace contains the statically exported Fumadocs site for `any-llm-ts`.
 
 The library and docs use separate lockfiles so Changesets can manage the publishable root package.
-From the repository root, use Node.js 22 or newer and install both projects:
+From the repository root, use a supported Node.js version (22.23.4+ within 22.x, 24.22.1+ within 24.x, or 26.12.1+) and install both projects:
 
 ```bash
 npm ci

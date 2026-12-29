@@ -13,15 +13,16 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        node-version: [20, 22, 24]
+        node-version: ["22.23.4", "24.22.1", "26.12.1"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
           cache: npm
-      - run: npm ci
+      - run: npm ci --engine-strict
       - run: npm run check
+      - run: npm run package:check
 
   docs:
     runs-on: ubuntu-latest
@@ -29,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
-      - run: npm ci
-      - run: npm ci --prefix apps/docs
+          node-version: "22.23.4"
+      - run: npm ci --engine-strict
+      - run: npm ci --prefix apps/docs --engine-strict
       - run: npm run docs:check
