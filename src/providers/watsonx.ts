@@ -143,15 +143,17 @@ function toolCallDeltas(value: JsonValue | undefined): ToolCallDelta[] | undefin
   const calls = value.flatMap((entry, index): ToolCallDelta[] => {
     const call = objectValue(entry);
     const fn = objectValue(call.function);
+    const name = isString(fn.name) ? fn.name : "";
+    const id =
+      isString(call.id) && call.id.length > 0 ? call.id : name ? `call_${randomUUID()}` : undefined;
     return [
       {
         function: {
           arguments: isString(fn.arguments) ? fn.arguments : "",
-          name: isString(fn.name) ? fn.name : "",
+          name,
         },
-        id: isString(call.id) ? call.id : `call_${randomUUID()}`,
+        ...includeWhen(id !== undefined, { id, type: "function" as const }),
         index: Number(call.index ?? index),
-        type: "function",
       },
     ];
   });

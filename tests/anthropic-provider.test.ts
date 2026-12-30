@@ -1772,6 +1772,13 @@ describe("Anthropic provider", () => {
         result: { message: anthropicResponse(), type: "succeeded" },
       };
       yield {
+        custom_id: "bad-schema",
+        result: {
+          message: { ...anthropicResponse(), stop_reason: "schema_enforcement_failed" },
+          type: "succeeded",
+        },
+      };
+      yield {
         custom_id: "error",
         result: {
           error: {
@@ -1802,6 +1809,7 @@ describe("Anthropic provider", () => {
     await expect(provider.retrieveBatchResults("msgbatch-1")).resolves.toMatchObject({
       results: [
         { customId: "ok", result: { id: "msg-1", provider: "anthropic" } },
+        { customId: "bad-schema", error: { code: "schema_enforcement_failed" } },
         {
           customId: "error",
           error: { code: "invalid_request_error", message: "Bad request" },
@@ -2102,6 +2110,56 @@ it("does not send bridge markers as native signatures and preserves streamed saf
         stopReason: "end_turn",
         safeguardResults: [{ type: "dangerous_tool_use", verdict: "allow" }],
       },
+    }),
+  );
+});
+
+it("rejects schema-enforcement failures in completions and preserves the native Messages reason", async () => {
+  const failure = { ...anthropicResponse(), stop_reason: "schema_enforcement_failed" };
+  async function* events(): AsyncIterable<JsonObject> {
+    yield { message: { id: "msg-failed", model: "claude-test" }, type: "message_start" };
+    yield {
+      delta: { stop_reason: "schema_enforcement_failed" },
+      type: "message_delta",
+      usage: { output_tokens: 5 },
+    };
+    yield { type: "message_stop" };
+  }
+  const create = vi
+    .fn()
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(events())
+    .mockResolvedValueOnce(failure)
+    .mockResolvedValueOnce(events());
+  const provider = new AnthropicProvider({}, fakeAnthropic({ messages: { create } }));
+  const params = { model: "claude-test", messages: [{ content: "hello", role: "user" as const }] };
+  await expect(provider.completion(params)).rejects.toMatchObject({
+    code: "schema_enforcement_failed",
+    name: "ProviderError",
+    provider: "anthropic",
+  });
+  const stream = await provider.completion({ ...params, stream: true });
+  if (!(Symbol.asyncIterator in stream)) throw new TypeError("expected stream");
+  await expect(async () => {
+    for await (const chunk of stream) {
+      expect(chunk.provider).toBe("anthropic");
+    }
+  }).rejects.toMatchObject({
+    code: "schema_enforcement_failed",
+    name: "ProviderError",
+  });
+  const nativeParams = { ...params, maxTokens: 32 };
+  await expect(provider.messages(nativeParams)).resolves.toMatchObject({
+    stopReason: "schema_enforcement_failed",
+  });
+  const nativeStream = await provider.messages({ ...nativeParams, stream: true });
+  if (!(Symbol.asyncIterator in nativeStream)) throw new TypeError("expected native stream");
+  const received = [];
+  for await (const event of nativeStream) received.push(event);
+  expect(received).toContainEqual(
+    expect.objectContaining({
+      type: "message_delta",
+      delta: expect.objectContaining({ stopReason: "schema_enforcement_failed" }),
     }),
   );
 });

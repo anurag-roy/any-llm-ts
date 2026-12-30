@@ -791,6 +791,7 @@ function messageStopReason(value: JsonValue | undefined): MessageStopReason | nu
   return value === "end_turn" ||
     value === "max_tokens" ||
     value === "refusal" ||
+    value === "schema_enforcement_failed" ||
     value === "stop_sequence" ||
     value === "tool_use"
     ? value
@@ -952,6 +953,15 @@ function normalizeAnthropicBatch<Value>(value: Value, provider: string): Batch {
       },
     }),
   };
+}
+
+function assertUsableCompletionStopReason(value: JsonValue | undefined, provider: string): void {
+  if (value === "schema_enforcement_failed") {
+    throw new ProviderError(
+      "The model output did not match the response schema or strict tool. Discard the response and do not run its tool calls.",
+      { code: value, provider },
+    );
+  }
 }
 
 function finishReason(value: JsonValue | undefined, missing: FinishReason = "stop"): FinishReason {
@@ -1257,10 +1267,18 @@ export class AnthropicProvider extends BaseProvider {
       const results: BatchResult["results"] = [];
       for await (const entry of response) {
         if (entry.result.type === "succeeded") {
-          results.push({
-            customId: entry.custom_id,
-            result: this.normalizeCompletion(entry.result.message),
-          });
+          try {
+            results.push({
+              customId: entry.custom_id,
+              result: this.normalizeCompletion(entry.result.message),
+            });
+          } catch (error) {
+            if (!(error instanceof ProviderError)) throw error;
+            results.push({
+              customId: entry.custom_id,
+              error: { code: error.code ?? "unknown", message: error.message },
+            });
+          }
           continue;
         }
         if (entry.result.type === "errored") {
@@ -1370,6 +1388,7 @@ export class AnthropicProvider extends BaseProvider {
 
   private normalizeCompletion<Value>(value: Value): ChatCompletion {
     const response = parseJsonObject(value);
+    assertUsableCompletionStopReason(response.stop_reason, this.providerName);
     const contentBlocks = parseJsonObjectArray(response.content);
     const text = contentBlocks
       .filter((block) => block.type === "text")
@@ -1589,6 +1608,7 @@ export class AnthropicProvider extends BaseProvider {
       if (event.type === "message_delta") {
         const eventUsage = parseJsonObject(event.usage ?? {});
         const eventDelta = parseJsonObject(event.delta ?? {});
+        assertUsableCompletionStopReason(eventDelta.stop_reason, this.providerName);
         const reason = finishReason(eventDelta.stop_reason, null);
         const stopDetails = refusalStopDetails(eventDelta);
         const delta: ChatCompletionChunk["choices"][number]["delta"] = {};

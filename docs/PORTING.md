@@ -46,7 +46,7 @@ Composition keeps the public client stable even when a provider adapter has a co
 
 ## Current scope
 
-The last fully resolved source baseline is commit `7e63caa6b5cb0009c7732e937a62874e58e627b7` with:
+The last fully resolved source baseline is commit `4b963dfcb23b979a2061d62bff8d23ad4eeb00d3` with:
 
 - the same 58 registered provider names and the same stateless operation set
   (`typesafe` is omitted: Python-only SDK and a `decide` API, not chat completions);
@@ -71,10 +71,14 @@ that SDK provides embeddings only.
 The source manifest above records the fully resolved fixed cutoff. The separate
 [`parity/upstream-sync.json`](../parity/upstream-sync.json) records the current first-parent
 upstream inventory, including ported, already-covered, not-applicable and pending commits.
-All 133 first-parent commits from the previous baseline are dispositioned: 90 ported, 18
-already covered, 25 not applicable. This is a code-and-mock-test scope, not evidence of live
+All 145 first-parent commits from the original baseline are dispositioned: 99 ported, 20
+already covered, 26 not applicable. This is a code-and-mock-test scope, not evidence of live
 provider compatibility. Future pending entries should be assessed against the
 TypeScript architecture, ported when relevant, and tested before advancing the source manifest.
+The December 30 batch includes Anthropic schema-failure handling, Gemini 4 and Helium thinking
+levels, text-part and stop normalization, and streamed tool-call repairs for Nebius and watsonx.
+Gemini tool map/set schemas were already forwarded verbatim in TypeScript; Python callable type
+reflection has no TypeScript counterpart.
 Prioritize credential/redirect safety and stream correctness; then review new providers,
 request conversions, usage accounting, Messages bridges and docs.
 

@@ -20,8 +20,13 @@ const knownCapabilityGaps = {
 describe("Python source parity contract", () => {
   it("keeps the source manifest at the fully dispositioned inventory cutoff", () => {
     expect(syncLedger.inventoryThrough).toBe(sourceParity.source.commit);
-    expect(syncLedger.entries).toHaveLength(133);
-    expect(new Set(syncLedger.entries.map((entry) => entry.sha)).size).toBe(133);
+    // Keep the initial 133-entry reviewed prefix as new upstream inventory is appended.
+    expect(syncLedger.entries.length).toBeGreaterThanOrEqual(133);
+    expect(syncLedger.entries[132]?.sha).toBe("7e63caa6b5cb0009c7732e937a62874e58e627b7");
+    expect(syncLedger.entries.at(-1)?.sha).toBe(syncLedger.inventoryThrough);
+    expect(new Set(syncLedger.entries.map((entry) => entry.sha)).size).toBe(
+      syncLedger.entries.length,
+    );
     expect(syncLedger.entries.filter((entry) => entry.status === "pending")).toEqual([]);
   });
 

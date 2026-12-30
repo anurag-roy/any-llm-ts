@@ -74,8 +74,10 @@ const response = await gemini.completion({
 console.log(response.choices[0]?.message.reasoning);
 ```
 
-The adapter maps `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` to Gemini thinking budgets.
-Use `none` to disable returned thoughts or `auto` to leave thinking configuration to the model.
+The adapter maps `minimal`, `low`, `medium`, `high`, `xhigh`, and `max` to Gemini thinking budgets
+or model-specific thinking levels. Gemini 4 Neon, Hydrogen, and Helium support `XHIGH` for
+`xhigh` and `max`; other known models use their supported levels. `none` disables thinking only
+where the model permits it; `auto` leaves thinking configuration to the model.
 Reasoning is optional because availability depends on the selected model and account.
 
 ## Function and built-in tools
