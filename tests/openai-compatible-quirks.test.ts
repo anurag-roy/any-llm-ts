@@ -1466,3 +1466,166 @@ it("keeps assistant role and interleaved choice text across a buffered XML tag",
   expect(chunks[0]?.choices[1]?.delta.content).toBe("X");
   expect(chunks[1]?.choices[0]?.delta.content).toBe("<b>");
 });
+
+it("repairs Nebius adjacent unopened argument indexes per choice without merging opened parallel calls", async () => {
+  const choices = [
+    [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 0, id: "one", function: { name: "first", arguments: "{" } }],
+        },
+        finish_reason: null,
+      },
+      {
+        index: 1,
+        delta: {
+          tool_calls: [{ index: 4, id: "other", function: { name: "other", arguments: "{" } }],
+        },
+        finish_reason: null,
+      },
+    ],
+    [
+      {
+        index: 0,
+        delta: { tool_calls: [{ index: 1, function: { arguments: "}" } }] },
+        finish_reason: null,
+      },
+      {
+        index: 1,
+        delta: { tool_calls: [{ index: 5, function: { arguments: "}" } }] },
+        finish_reason: null,
+      },
+    ],
+    [
+      {
+        index: 0,
+        delta: {
+          tool_calls: [{ index: 1, id: "two", function: { name: "second", arguments: "{" } }],
+        },
+        finish_reason: null,
+      },
+    ],
+    [
+      {
+        index: 0,
+        delta: { tool_calls: [{ index: 1, function: { arguments: "}" } }] },
+        finish_reason: "tool_calls",
+      },
+      { index: 1, delta: {}, finish_reason: "tool_calls" },
+    ],
+  ];
+  const payload =
+    choices
+      .map(
+        (choice) =>
+          `data: ${JSON.stringify({ id: "chat", created: 1, model: "gpt-oss-120b", object: "chat.completion.chunk", choices: choice })}\n\n`,
+      )
+      .join("") + "data: [DONE]\n\n";
+  const fetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockImplementation(
+      async () => new Response(payload, { headers: { "content-type": "text/event-stream" } }),
+    );
+  const provider = AnyLLM.create("nebius", {
+    apiKey: "test",
+    clientOptions: { fetch },
+    maxRetries: 0,
+  });
+  const stream = await provider.completion({
+    model: "gpt-oss-120b",
+    messages: [{ role: "user", content: "hello" }],
+    stream: true,
+  });
+  const indexes = [];
+  for await (const chunk of stream)
+    indexes.push(chunk.choices.map((choice) => choice.delta.toolCalls?.[0]?.index));
+  expect(indexes).toEqual([[0, 4], [0, 4], [1], [1, undefined]]);
+});
+
+it.each(["", "prior"])(
+  "joins extracted XML reasoning without an empty separator (%s)",
+  async (prior) => {
+    const create = vi.fn().mockResolvedValue({
+      ...response(""),
+      choices: [
+        {
+          index: 0,
+          finish_reason: "stop",
+          message: {
+            content: "<think></think><think>next</think> final",
+            role: "assistant",
+            reasoning_content: prior,
+          },
+        },
+      ],
+    });
+    const provider = new OpenAIProvider(
+      config("sambanova", { xmlReasoning: true }),
+      {},
+      fakeClient({ chat: { completions: { create } } }),
+    );
+    await expect(
+      provider.completion({ model: "model", messages: [{ role: "user", content: "hello" }] }),
+    ).resolves.toMatchObject({
+      choices: [{ message: { content: "final", reasoning: prior ? "prior\nnext" : "next" } }],
+    });
+  },
+);
+
+it.each(["xai", "ollama"] as const)(
+  "retains message role, tool history and text content semantics for %s",
+  async (name) => {
+    const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+      const wire = await new Request(input, init).json();
+      const textParts = [
+        { type: "text", text: "first" },
+        { type: "text", text: "second" },
+      ];
+      const text = name === "ollama" ? "first second" : textParts;
+      expect(wire.messages).toEqual([
+        { role: name === "xai" ? "developer" : "system", content: text },
+        {
+          role: "assistant",
+          content: text,
+          tool_calls: [
+            { id: "one", type: "function", function: { name: "lookup", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", content: name === "xai" ? "" : "result", tool_call_id: "one" },
+        { role: "user", content: "continue" },
+      ]);
+      return new Response(JSON.stringify(response("ok")), {
+        headers: { "content-type": "application/json" },
+      });
+    });
+    const provider = AnyLLM.create(name, {
+      apiKey: "test",
+      clientOptions: { fetch },
+      maxRetries: 0,
+    });
+    const parts = [
+      { type: "text" as const, text: "first" },
+      { type: "text" as const, text: "second" },
+    ];
+    await provider.completion({
+      model: "model",
+      messages: [
+        { role: name === "xai" ? "developer" : "system", content: parts },
+        {
+          role: "assistant",
+          content: parts,
+          toolCalls: [
+            { id: "one", type: "function", function: { name: "lookup", arguments: "{}" } },
+          ],
+        },
+        { role: "tool", content: name === "xai" ? null : "result", toolCallId: "one" },
+        { role: "user", content: "continue" },
+      ],
+    });
+    expect(parts).toEqual([
+      { type: "text", text: "first" },
+      { type: "text", text: "second" },
+    ]);
+  },
+);

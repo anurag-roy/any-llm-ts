@@ -158,11 +158,14 @@ interface OpenAIProviderQuirks {
   defaultModelOwner?: string;
   defaultSpeechResponseFormat?: SpeechParams["responseFormat"];
   stopStringAsArray?: boolean;
+  flattenTextContentParts?: boolean;
+  emptyToolResultAsString?: boolean;
   localEmbeddingEncoding?: boolean;
   filterEmptyStreamingChunks?: boolean;
   finishReasonMap?: Record<string, Exclude<FinishReason, null>>;
   maxCompletionTokensAsMaxTokens?: boolean;
   patchLlamaToolSchemas?: boolean;
+  repairAdjacentToolCallIndexes?: boolean;
   rejectResponsesMaxToolCalls?: boolean;
   reasoningDirective?: "deepseek" | "openrouter" | "requesty";
   reasoningField?: "reasoning" | "reasoning_content";
@@ -299,12 +302,25 @@ function toOpenAIMessage(
     keepExtraContentNamespaces?: readonly string[];
     reasoningField?: "reasoning" | "reasoning_content";
     replayDeepSeekReasoning?: boolean;
+    flattenTextContentParts?: boolean;
+    emptyToolResultAsString?: boolean;
   } = {},
 ) {
   const keepNamespaces = options.keepExtraContentNamespaces ?? ["google"];
   const reasoningField = options.reasoningField ?? "reasoning_content";
+  let content = message.content;
+  if (options.flattenTextContentParts === true && Array.isArray(content)) {
+    const texts = content.flatMap((part) =>
+      part.type === "text" && "text" in part && isString(part.text) ? [part.text] : [],
+    );
+    // Mixed media still uses the OpenAI-compatible transport's content part format.
+    if (texts.length === content.length) content = texts.join(" ");
+  }
+  if (options.emptyToolResultAsString === true && message.role === "tool" && content === null) {
+    content = "";
+  }
   const converted: OpenAIMessageRequest = {
-    content: message.content,
+    content,
     role: message.role,
   };
   if (message.name !== undefined) converted.name = message.name;
@@ -772,6 +788,31 @@ async function* xmlReasoningChunks(
   }
 }
 
+function repairAdjacentToolCallIndexes(
+  stream: AsyncIterable<ChatCompletionChunk>,
+): AsyncIterable<ChatCompletionChunk> {
+  const openedByChoice = new Map<number, Set<number>>();
+  const lastOpenedByChoice = new Map<number, number>();
+  return mapAsyncIterable(stream, (chunk) => {
+    for (const choice of chunk.choices) {
+      const calls = choice.delta.toolCalls;
+      if (calls === undefined) continue;
+      const opened = openedByChoice.get(choice.index) ?? new Set<number>();
+      openedByChoice.set(choice.index, opened);
+      for (const call of calls) {
+        if (call.id || call.function?.name) {
+          opened.add(call.index);
+          lastOpenedByChoice.set(choice.index, call.index);
+        } else if (call.function?.arguments && !opened.has(call.index)) {
+          const last = lastOpenedByChoice.get(choice.index);
+          if (last !== undefined && call.index === last + 1) call.index = last;
+        }
+      }
+    }
+    return chunk;
+  });
+}
+
 function normalizeXmlReasoningStream(
   stream: AsyncIterable<ChatCompletionChunk>,
 ): AsyncIterable<ChatCompletionChunk> {
@@ -1095,7 +1136,11 @@ export class OpenAIProvider extends BaseProvider {
           this.config.quirks?.xmlReasoning === true
             ? normalizeXmlReasoningStream(filtered)
             : filtered;
-        return this.protectStream(normalized);
+        return this.protectStream(
+          this.config.quirks?.repairAdjacentToolCallIndexes === true
+            ? repairAdjacentToolCallIndexes(normalized)
+            : normalized,
+        );
       }
       notifyCompletionDispatch(this.metadata.id, operation);
       // SAFETY: The provider contract establishes the asserted representation at this boundary.
@@ -1640,6 +1685,8 @@ export class OpenAIProvider extends BaseProvider {
             reasoningField: this.config.quirks?.reasoningField ?? "reasoning_content",
             replayDeepSeekReasoning:
               this.config.quirks?.reasoningDirective === "deepseek" && params.tools !== undefined,
+            flattenTextContentParts: this.config.quirks?.flattenTextContentParts === true,
+            emptyToolResultAsString: this.config.quirks?.emptyToolResultAsString === true,
           }),
         ),
         model: params.model,
@@ -1786,10 +1833,9 @@ export class OpenAIProvider extends BaseProvider {
         const extracted = extractXmlReasoning(choice.message.content);
         choice.message.content = extracted.content;
         if (extracted.reasoning !== undefined) {
-          choice.message.reasoning =
-            choice.message.reasoning === undefined
-              ? extracted.reasoning
-              : `${choice.message.reasoning}\n${extracted.reasoning}`;
+          choice.message.reasoning = !choice.message.reasoning
+            ? extracted.reasoning
+            : `${choice.message.reasoning}\n${extracted.reasoning}`;
         }
       }
     }

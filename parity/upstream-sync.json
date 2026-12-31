@@ -1,6 +1,6 @@
 {
   "upstreamBase": "36e436aefc5b801c42d950207266a23df31523da",
-  "inventoryThrough": "7e63caa6b5cb0009c7732e937a62874e58e627b7",
+  "inventoryThrough": "4b963dfcb23b979a2061d62bff8d23ad4eeb00d3",
   "semantics": "Inventory of first-parent commits on upstream main; pending means not dispositioned. Keep parity/python-source.json source.commit at the last fully resolved baseline until all pending entries are assessed and relevant changes are implemented and tested. Continue unresolved entries even when upstream main does not move. Never treat inventoryThrough as a parity claim.",
   "entries": [
     {
@@ -933,6 +933,90 @@
       "status": "ported",
       "priority": "normal",
       "note": "Gemini inlined batch records use the same tool/toolChoice/server invocation and responseFormat conversion helpers as live requests; JSONL regression."
+    },
+    {
+      "sha": "058d99819543c19568f698481d5d22eb23449007",
+      "subject": "fix(anthropic): raise on schema_enforcement_failed (#1890)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Reject schema_enforcement_failed as ProviderError in completion/stream, return per-entry batch error; preserve native Messages stop reason and do not parse unusable output. Mock coverage."
+    },
+    {
+      "sha": "509765f077c22afb06fe6e966b042d71cbc9cf34",
+      "subject": "fix(xai): send text content parts and developer messages (#1834)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "TS uses OpenAI-compatible HTTP rather than Python xAI SDK, already forwards developer role and text parts. Normalize null tool result to empty string; request fixture verifies all fields."
+    },
+    {
+      "sha": "9fb7b2c4bc5c050ad439947fb11cc76fb9a8a2c1",
+      "subject": "fix(ollama): flatten content parts in system and assistant messages (#1842)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "TS Ollama uses OpenAI-compatible HTTP (server handles and validates mixed content parts); coalesce text-only parts with spaces to preserve one semantic message and tool call history, retain mixed media transport. Mock wire regression."
+    },
+    {
+      "sha": "a72a04eaf1f06e59f6b337b71fd28fa2ab2ac9a2",
+      "subject": "fix(huggingface,sagemaker): send a single stop string as a list (#1841)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Normalize scalar stop strings into one-element arrays for Hugging Face and SageMaker; preserve arrays."
+    },
+    {
+      "sha": "51979ae615772fa18c41d149ac22fa495a529829",
+      "subject": "fix(gemini): honor Gemini 4 thinking levels (#1818)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Add known Gemini 4 model-level capabilities; xhigh/max use XHIGH on supported models, otherwise HIGH; reject none/minimal on models that do not support them."
+    },
+    {
+      "sha": "c221a40852e695098bce12ac16f405cb9e643394",
+      "subject": "fix(gemini): send thinking levels to Gemini Helium (#1891)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Route versionless Gemini Helium through known level capabilities; XHIGH supported and none rejected; actual SDK with synthetic fetch verifies outgoing config."
+    },
+    {
+      "sha": "a71cb64a9561d7e7660922540bb068b72c59a6f8",
+      "subject": "fix(gemini): keep dict and set keywords on tool params (#1892)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "TS uses parametersJsonSchema verbatim, including additionalProperties and uniqueItems; actual SDK synthetic transport verifies map/set JSON keywords."
+    },
+    {
+      "sha": "aa4bf73e6817b57f0f734ea19a4ba85eced6d572",
+      "subject": "tests(gemini): cover dict and set tool parameters (#1895)",
+      "status": "already-covered",
+      "priority": "normal",
+      "note": "Same raw JSON schema path already supports dict/set schemas; added credential-free JS transport test as analogue of Python live integration fixtures."
+    },
+    {
+      "sha": "e4851886bc11dabedf9815d6ff9329fb729d2cbf",
+      "subject": "fix(tools): support standard collection type hints in callable_to_tool (#1817)",
+      "status": "not-applicable",
+      "priority": "normal",
+      "note": "Python callable annotation introspection and collection types are erased in TypeScript; explicit FunctionTool JSON Schema is the existing contract. No automatic reflection API in TS."
+    },
+    {
+      "sha": "0946431e6c3f99911b67a1aed72e6b1b98e6d279",
+      "subject": "fix(nebius): repair streamed tool-call indexes (#1894)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Nebius-only stream-local, choice-local adjacent unopened index repair; preserve explicit separate opened parallel calls; use compatible provider quirk rather than a new adapter."
+    },
+    {
+      "sha": "992fa6c727e307502a8606cc796bef7e77b71f40",
+      "subject": "fix(watsonx): stop splitting one streamed tool call into several (#1840)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Watsonx generates ID/type only on opening delta with name or explicit ID, not later unnamed argument fragments; preserves indexes."
+    },
+    {
+      "sha": "4b963dfcb23b979a2061d62bff8d23ad4eeb00d3",
+      "subject": "fix(reasoning): avoid extra separators after empty XML blocks (#1831)",
+      "status": "ported",
+      "priority": "normal",
+      "note": "Existing XML extraction skips empty blocks; avoid leading newline when native reasoning is empty and nonempty extracted reasoning arrives. Regression tests."
     }
   ]
 }

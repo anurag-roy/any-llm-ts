@@ -64,7 +64,7 @@ describe("SageMaker provider", () => {
         ],
         model: "chat-endpoint",
         providerOptions: { custom: true },
-        stop: ["done"],
+        stop: "done",
         temperature: 0,
         toolChoice: "auto",
         tools: [{ function: { name: "weather" }, type: "function" }],

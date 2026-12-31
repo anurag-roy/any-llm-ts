@@ -294,6 +294,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiBase: "NEBIUS_API_BASE",
     envApiKey: "NEBIUS_API_KEY",
     name: "nebius",
+    quirks: { repairAdjacentToolCallIndexes: true },
   },
   {
     apiBase: "https://api.neosantara.xyz/v1",
@@ -322,7 +323,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     documentationUrl: "https://docs.ollama.com/api/openai-compatibility",
     envApiBase: "OLLAMA_HOST",
     name: "ollama",
-    quirks: { stopStringAsArray: true },
+    quirks: { stopStringAsArray: true, flattenTextContentParts: true },
     requiresApiKey: false,
     supportsCompletionN: false,
   },
@@ -455,6 +456,7 @@ const openAICompatibleProviders: OpenAIProviderConfig[] = [
     envApiKey: "XAI_API_KEY",
     name: "xai",
     quirks: {
+      emptyToolResultAsString: true,
       rejectStreamingResponseFormat: true,
       maxCompletionTokensAsMaxTokens: true,
       stopStringAsArray: true,

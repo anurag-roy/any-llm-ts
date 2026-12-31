@@ -911,6 +911,13 @@ describe("Gemini provider", () => {
   });
 
   it.each([
+    ["gemini-helium", "minimal", { includeThoughts: true, thinkingLevel: "MINIMAL" }],
+    ["gemini-helium", "xhigh", { includeThoughts: true, thinkingLevel: "XHIGH" }],
+    ["models/gemini-4-neon-001", "max", { includeThoughts: true, thinkingLevel: "XHIGH" }],
+    ["gemini-4-hydrogen", "xhigh", { includeThoughts: true, thinkingLevel: "XHIGH" }],
+    ["gemini-4-carbon", "max", { includeThoughts: true, thinkingLevel: "HIGH" }],
+    ["gemini-4-argon", "medium", { includeThoughts: true, thinkingLevel: "MEDIUM" }],
+    ["gemini-4-custom", "xhigh", { includeThoughts: true, thinkingLevel: "HIGH" }],
     ["gemini-3.8-flash", "low", { includeThoughts: true, thinkingLevel: "LOW" }],
     ["gemini-3.7-flash", "medium", { includeThoughts: true, thinkingLevel: "MEDIUM" }],
     ["gemini-3.6-flash", "minimal", { includeThoughts: true, thinkingLevel: "MINIMAL" }],
@@ -962,6 +969,10 @@ describe("Gemini provider", () => {
   );
 
   it.each([
+    ["gemini-helium", "none"],
+    ["gemini-4-neon", "none"],
+    ["gemini-4-carbon", "minimal"],
+    ["gemini-4-argon", "minimal"],
     ["gemini-3.8-flash", "minimal"],
     ["gemini-3.1-flash-image", "low"],
     ["gemini-3.1-flash-lite-image", "low"],
@@ -2947,4 +2958,41 @@ it("real Gemini SDK transport follows same-origin redirect and preserves user fe
     "https://gemini.example/same-origin",
   );
   expect(new Headers(second?.[1]?.headers).get("x-goog-api-key")).toBe("test-key");
+});
+
+it("sends Helium XHIGH and map/set JSON schema keywords through the real SDK transport", async () => {
+  const parameters = {
+    type: "object",
+    properties: {
+      scores: { type: "object", additionalProperties: { type: "integer" } },
+      tags: { type: "array", items: { type: "string" }, uniqueItems: true },
+    },
+  };
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    expect(await new Request(input, init).json()).toMatchObject({
+      generationConfig: { thinkingConfig: { includeThoughts: true, thinkingLevel: "XHIGH" } },
+      tools: [{ functionDeclarations: [{ name: "lookup", parametersJsonSchema: parameters }] }],
+    });
+    return new Response(
+      JSON.stringify({
+        candidates: [
+          { index: 0, finishReason: "STOP", content: { role: "model", parts: [{ text: "ok" }] } },
+        ],
+      }),
+      { headers: { "content-type": "application/json" } },
+    );
+  });
+  const provider = new GeminiProvider({
+    apiKey: "test-key",
+    apiBase: "https://gemini.example",
+    clientOptions: { httpOptions: { fetch } },
+    maxRetries: 0,
+  });
+  await provider.completion({
+    model: "gemini-helium",
+    reasoningEffort: "max",
+    messages: [{ role: "user", content: "hello" }],
+    tools: [{ type: "function", function: { name: "lookup", parameters } }],
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
 });

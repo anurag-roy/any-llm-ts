@@ -152,7 +152,7 @@ const FUNCTION_RESPONSE_MIME_TYPES = new Set([
 const GEMINI_MAJOR_VERSION = /(?:^|\/)gemini-(\d+)/u;
 const MODEL_RESOURCE_PREFIX = /^(?:publishers\/google\/)?models\//u;
 
-type GeminiThinkingLevel = "HIGH" | "LOW" | "MEDIUM" | "MINIMAL";
+type GeminiThinkingLevel = "HIGH" | "LOW" | "MEDIUM" | "MINIMAL" | "XHIGH";
 
 const reasoningBudgets = {
   high: 24_576,
@@ -175,6 +175,11 @@ const reasoningEffortToThinkingLevels = {
 const allThinkingLevels = new Set<GeminiThinkingLevel>(["HIGH", "LOW", "MEDIUM", "MINIMAL"]);
 
 const thinkingLevelsByModel: [string, ReadonlySet<GeminiThinkingLevel>][] = [
+  ["gemini-helium", new Set([...allThinkingLevels, "XHIGH"])],
+  ["gemini-4-neon", new Set(["LOW", "MEDIUM", "HIGH", "XHIGH"])],
+  ["gemini-4-hydrogen", new Set(["LOW", "MEDIUM", "HIGH", "XHIGH"])],
+  ["gemini-4-carbon", new Set(["LOW", "MEDIUM", "HIGH"])],
+  ["gemini-4-argon", new Set(["LOW", "MEDIUM", "HIGH"])],
   ["gemini-3.8-flash", new Set(["HIGH", "LOW", "MEDIUM"])],
   ["gemini-3.7-flash", new Set(["HIGH", "LOW", "MEDIUM"])],
   ["gemini-3.6-flash", allThinkingLevels],
@@ -1140,15 +1145,22 @@ function thinkingConfiguration(
   if (value === undefined || value === "auto") return undefined;
   const modelName = model.split("/").at(-1)?.toLowerCase() ?? model.toLowerCase();
   const additionalMessage = `'${value}' is not available for model '${model}'.`;
+  const supportedLevels = knownThinkingLevels(modelName);
   if (value === "none") {
-    if (usesThinkingLevel(model) || matchesKnownModel(modelName, "gemini-2.5-pro")) {
+    if (
+      supportedLevels !== undefined ||
+      usesThinkingLevel(model) ||
+      matchesKnownModel(modelName, "gemini-2.5-pro")
+    ) {
       throw new UnsupportedParameterError("reasoningEffort", provider, additionalMessage);
     }
     return { thinkingBudget: 0 };
   }
-  const supportedLevels = knownThinkingLevels(modelName);
   if (supportedLevels !== undefined || usesThinkingLevel(model)) {
-    const thinkingLevel = thinkingLevelForEffort(value, modelName);
+    const thinkingLevel =
+      (value === "xhigh" || value === "max") && supportedLevels?.has("XHIGH") === true
+        ? "XHIGH"
+        : thinkingLevelForEffort(value, modelName);
     if (
       thinkingLevel === undefined ||
       (supportedLevels !== undefined && !supportedLevels.has(thinkingLevel))

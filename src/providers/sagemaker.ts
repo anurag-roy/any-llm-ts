@@ -87,7 +87,7 @@ function completionRequest(params: CompletionParams) {
     ...params.providerOptions,
     max_tokens: params.maxCompletionTokens ?? params.maxTokens,
     messages: params.messages,
-    stop: params.stop,
+    stop: isString(params.stop) ? [params.stop] : params.stop,
     ...includeWhen(params.stream === true, { stream: true, stream_options: params.streamOptions }),
     temperature: params.temperature,
     tool_choice: params.toolChoice,

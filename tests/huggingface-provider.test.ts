@@ -110,6 +110,7 @@ describe("Hugging Face provider", () => {
         messages: [{ content: "hello", role: "user" }],
         model: "org/model",
         parallelToolCalls: true,
+        stop: "done",
       }),
     ).resolves.toMatchObject({
       choices: [
@@ -126,7 +127,9 @@ describe("Hugging Face provider", () => {
         completionTokensDetails: { reasoningTokens: 1 },
       },
     });
-    expect(chatCompletion).toHaveBeenCalledWith(expect.objectContaining({ max_tokens: 100 }));
+    expect(chatCompletion).toHaveBeenCalledWith(
+      expect.objectContaining({ max_tokens: 100, stop: ["done"] }),
+    );
     expect(chatCompletion.mock.calls[0]?.[0]).not.toHaveProperty("max_completion_tokens");
     expect(chatCompletion.mock.calls[0]?.[0]).not.toHaveProperty("parallel_tool_calls");
   });

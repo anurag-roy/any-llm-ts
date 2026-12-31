@@ -954,6 +954,7 @@ export type MessageStopReason =
   | "model_context_window_exceeded"
   | "pause_turn"
   | "refusal"
+  | "schema_enforcement_failed"
   | "stop_sequence"
   | "tool_use";
 

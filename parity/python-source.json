@@ -1,7 +1,7 @@
 {
   "source": {
     "repository": "mozilla-ai/any-llm",
-    "commit": "7e63caa6b5cb0009c7732e937a62874e58e627b7"
+    "commit": "4b963dfcb23b979a2061d62bff8d23ad4eeb00d3"
   },
   "providers": [
     "anthropic",

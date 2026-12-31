@@ -209,6 +209,7 @@ export class HuggingFaceProvider extends OpenAIProvider {
     }
     const request = this.completionRequest(params);
     delete request.parallel_tool_calls;
+    if (isString(request.stop)) request.stop = [request.stop];
     if (request.reasoning_effort === "none") {
       delete request.reasoning_effort;
     }

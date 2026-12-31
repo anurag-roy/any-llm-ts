@@ -245,9 +245,9 @@ describe("Watsonx provider", () => {
           choices: [
             {
               delta: {
-                tool_calls: [{ function: { arguments: "{}", name: "weather" } }],
+                tool_calls: [{ function: { arguments: "{", name: "weather" } }],
               },
-              finish_reason: "tool_calls",
+              finish_reason: null,
             },
           ],
           created: 12,
@@ -255,7 +255,18 @@ describe("Watsonx provider", () => {
           usage: { completion_tokens: 2, prompt_tokens: 3, total_tokens: 5 },
         },
       };
-      yield { data: { choices: [], created: 13, model_id: "ibm/granite" } };
+      yield {
+        data: {
+          choices: [
+            {
+              delta: { tool_calls: [{ index: 0, function: { arguments: "}" } }] },
+              finish_reason: "tool_calls",
+            },
+          ],
+          created: 13,
+        },
+      };
+      yield { data: { choices: [], created: 14, model_id: "ibm/granite" } };
     }
     const textChatStream = vi.fn().mockResolvedValue(stream());
     const provider = new WatsonxProvider(
@@ -289,13 +300,19 @@ describe("Watsonx provider", () => {
         choices: [
           {
             delta: { toolCalls: [{ function: { name: "weather" }, index: 0 }] },
-            finishReason: "tool_calls",
+            finishReason: null,
           },
         ],
         usage: { completionTokens: 2, promptTokens: 3, totalTokens: 5 },
       });
       expect(chunks[1]?.choices[0]?.delta.toolCalls?.[0]?.id).toMatch(/^call_/u);
-      expect(chunks[2]?.choices).toEqual([]);
+      expect(chunks[2]?.choices[0]).toMatchObject({
+        finishReason: "tool_calls",
+        delta: { toolCalls: [{ index: 0, function: { arguments: "}" } }] },
+      });
+      expect(chunks[2]?.choices[0]?.delta.toolCalls?.[0]).not.toHaveProperty("id");
+      expect(chunks[2]?.choices[0]?.delta.toolCalls?.[0]).not.toHaveProperty("type");
+      expect(chunks[3]?.choices).toEqual([]);
       expect(chunks[0]?.id).toMatch(/^chatcmpl-/u);
       expect(chunks[1]?.id).toBe(chunks[0]?.id);
       expect(chunks[2]?.id).toBe(chunks[0]?.id);
