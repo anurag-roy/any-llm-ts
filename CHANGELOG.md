@@ -1,5 +1,15 @@
 # any-llm-ts
 
+## 0.11.0
+
+### Minor Changes
+
+- 408b0de: Fix TypeScript CommonJS consumers by resolving the CommonJS declaration file separately from the ESM declaration file. Correct the supported Node.js versions to match provider SDK requirements: Node.js 22.23.4+ within 22.x, 24.22.1+ within 24.x, or 26.12.1+. Node.js 20 is no longer supported.
+
+### Patch Changes
+
+- 8aa4f24: Sync upstream fixes through 4b963dfc: reject Anthropic schema enforcement failures in chat completions and keep the native Messages stop reason, support Gemini 4 and Helium thinking levels, preserve text message and stop sequence semantics, repair Nebius and watsonx streamed tool-call deltas, and avoid extra XML reasoning separators.
+
 ## 0.10.0
 
 ### Minor Changes
